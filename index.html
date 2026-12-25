@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lithophane Creator</title>
+<meta name="claude:search" content="Lithophane Creator: a tool that turns a photo into a 3D-printable lithophane, a panel that shows the picture when lit from behind. Makes color panels from cyan, magenta, yellow and white filament, or plain white ones that are flat, standing or curved. Shows a glowing preview on a dark page and downloads a 3MF file for a Flashforge Creator 5.">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0a11;--side:#12121d;--ink:#eef0f7;--dim:#a3a8bb;--line:#2b2c3f;--field:#1b1c2b;--act:#7b4dff;--soft:#c9b8f8;--bad:#ff9a9a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+h1,h2{font-family:"Space Grotesk",Archivo,sans-serif;font-weight:600;margin:0;line-height:1.1}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:1px solid var(--line);background:var(--field);border-radius:10px;padding:8px 14px}
+button:hover{border-color:var(--soft)}
+:focus-visible{outline:2px solid var(--soft);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:100vh}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<style>
+#stage{display:flex;flex-direction:column;padding:20px 24px;gap:14px;position:sticky;top:0;height:100vh}
+#stage header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+h1{font-size:26px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;padding:3px;background:var(--side)}
+.seg button{flex:1;border:0;background:none;border-radius:9px;padding:6px 12px;color:var(--dim);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--act);color:#fff}
+#room{flex:1;min-height:0;display:grid;place-items:center;position:relative}
+#panel{touch-action:none;cursor:grab;border-radius:3px;transition:box-shadow .35s}
+#panel:active{cursor:grabbing}
+#room.drop::after{content:"Drop the photo here";position:absolute;inset:0;display:grid;place-items:center;border:2px dashed var(--soft);border-radius:16px;background:#0a0a11cc;font-size:20px}
+#tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
+#tools label{display:flex;gap:10px;align-items:center;color:var(--dim)}
+#tools input{width:150px}
+#hint{margin:0;text-align:center;color:var(--dim);font-size:14px}
+input[type=range]{accent-color:var(--act);height:32px}
+@media(max-width:860px){#stage{position:static;height:auto;padding:16px}#room{height:50vh;flex:none}}
+</style>
+<section id="stage">
+  <header><h1>Lithophane Creator</h1>
+    <div class="seg" id="view" role="group" aria-label="Preview"><button data-v="on" aria-pressed="true">Light on</button><button data-v="off" aria-pressed="false">Light off</button><button data-v="photo" aria-pressed="false">Photo</button></div>
+  </header>
+  <div id="room"><canvas id="panel" tabindex="0" role="img" aria-label="Preview of the lithophane. Drag or use the arrow keys to move the photo."></canvas></div>
+  <div id="tools">
+    <button id="pick">Choose photo</button><input type="file" id="file" accept="image/*" hidden>
+    <button id="turn">Rotate</button>
+    <label>Zoom <input type="range" id="zoom" min="1" max="6" step="0.01" value="1"></label>
+    <button id="center">Center</button>
+  </div>
+  <p id="hint">Sample picture. Choose a photo or drop one here, then drag it into place.</p>
+</section>
+
+<style>
+#side{background:var(--side);border-left:1px solid var(--line);padding:22px 22px 0;display:flex;flex-direction:column;gap:22px}
+#side section{display:grid;gap:12px}
+h2{font-size:18px}
+.f{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;align-items:center}
+.f>span:first-child,.f>label:first-child{color:var(--dim);font-size:15px}
+.f output{color:var(--ink);font-variant-numeric:tabular-nums}
+.r{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:8px;align-items:center}.r output{text-align:right;font-size:15px}
+select,input[type=number],input[type=text]{width:100%;min-height:44px;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px}
+.two{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;color:var(--dim)}
+#inks{display:flex;gap:10px}#inks label{flex:1;font-size:14px;color:var(--dim)}#inks input{display:block;width:100%;height:44px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.note{margin:0;color:var(--dim);font-size:14px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::before{content:"+";width:20px;color:var(--soft)}details[open] summary::before{content:"–"}
+details>div{display:grid;gap:12px;padding-bottom:6px}
+#go{position:sticky;bottom:0;margin:0 -22px;padding:16px 22px 20px;background:var(--side);border-top:1px solid var(--line);display:grid;gap:12px}
+#stats{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;margin:0;gap:4px 10px}
+#stats div{display:grid}#stats dt{color:var(--dim);font-size:13px}#stats dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+#make{background:var(--act);border-color:var(--act);color:#fff;font-weight:600;min-height:50px}
+#make:disabled{opacity:.55;cursor:default}
+#msg{margin:0;font-size:14px;color:var(--soft)}#msg.bad{color:var(--bad)}#msg:empty{display:none}
+@media(max-width:860px){#side{border-left:0;border-top:1px solid var(--line)}#go{position:static}}
+</style>
+<aside id="side">
+  <section>
+    <div class="seg" id="mode" role="group" aria-label="Type"><button data-v="color" aria-pressed="true">Color</button><button data-v="white" aria-pressed="false">White only</button></div>
+    <p class="note" id="modeNote"></p>
+  </section>
+  <section>
+    <h2>Size and shape</h2>
+    <div class="f"><label for="size">Size</label><select id="size">
+      <option value="box">Light box photo</option><option value="test">Small test, 50 × 70 mm</option><option value="4x6">4 × 6 in</option><option value="5x7">5 × 7 in</option><option value="square">Square, 100 mm</option><option value="custom">Custom</option></select></div>
+    <div class="f" id="fWH"><span>Picture, mm</span><div class="two"><input type="number" id="w" min="20" max="240" aria-label="Width in millimeters"><span>×</span><input type="number" id="h" min="20" max="240" aria-label="Height in millimeters"></div></div>
+    <div class="f" id="fSwap"><span>Direction</span><button id="swap">Swap tall and wide</button></div>
+    <div class="f" id="fFrame"><label for="frame">Frame</label><div class="r"><input type="range" id="frame" min="0" max="12" step="0.5"><output></output></div></div>
+    <div class="f" id="fShape"><label for="shape">Shape</label><select id="shape"><option value="lying">Flat, lying down</option><option value="upright">Flat, standing up</option><option value="curved">Curved</option></select></div>
+    <div class="f" id="fAngle"><label for="angle">Curve</label><div class="r"><input type="range" id="angle" min="40" max="300" step="5"><output></output></div></div>
+    <p class="note" id="shapeNote"></p>
+  </section>
+  <section>
+    <h2>Picture</h2>
+    <div class="f"><label for="brightness">Brightness</label><div class="r"><input type="range" id="brightness" min="-50" max="50"><output></output></div></div>
+    <div class="f"><label for="contrast">Contrast</label><div class="r"><input type="range" id="contrast" min="-40" max="60"><output></output></div></div>
+    <div class="f" id="fSat"><label for="saturation">Color strength</label><div class="r"><input type="range" id="saturation" min="-60" max="80"><output></output></div></div>
+    <button id="reset">Reset picture settings</button>
+  </section>
+  <details>
+    <summary>Print details</summary>
+    <div>
+      <div id="colorOnly" style="display:grid;gap:12px">
+        <div class="f"><label for="levels">Color range</label><select id="levels"><option value="3">Fewer layers, faster</option><option value="4">Standard</option><option value="5">More shades, slower</option></select></div>
+        <div class="f"><label for="blend">Color mixing</label><select id="blend"><option value="clumps">Balanced</option><option value="dots">Fine dots, smoothest, slowest</option><option value="flat">Solid patches, fastest</option></select></div>
+        <div class="f"><label for="cell">Dot size</label><select id="cell"><option value="0.4">0.4 mm, very fine</option><option value="0.8">0.8 mm</option><option value="1.2">1.2 mm, easiest to print</option></select></div>
+        <p class="note">Match these to your spools for a truer preview. The file expects cyan in slot 1, magenta in 2, yellow in 3 and white in 4.</p>
+        <div id="inks"><label>Cyan<input type="color" id="ink0"></label><label>Magenta<input type="color" id="ink1"></label><label>Yellow<input type="color" id="ink2"></label></div>
+      </div>
+      <div class="f"><label for="depth">Relief depth</label><div class="r"><input type="range" id="depth" min="1" max="3" step="0.1"><output></output></div></div>
+      <p class="note">Deeper relief gives darker darks and takes longer to print.</p>
+    </div>
+  </details>
+  <div id="go">
+    <dl id="stats"></dl>
+    <div class="f"><label for="name">File name</label><input type="text" id="name" maxlength="60"></div>
+    <button id="make">Make 3MF</button>
+    <p id="msg" role="status"></p>
+  </div>
+</aside>
+</main>
+<script id="s-fflate">!function(f){typeof module!='undefined'&&typeof exports=='object'?module.exports=f():typeof define!='undefined'&&define.amd?define(f):(typeof self!='undefined'?self:this).fflate=f()}(function(){var _e={};"use strict";var t=(typeof module!='undefined'&&typeof exports=='object'?function(_f){"use strict";var e,t=";var __w=require('worker_threads');__w.parentPort.on('message',function(m){onmessage({data:m})}),postMessage=function(m,t){__w.parentPort.postMessage(m,t)},close=process.exit;self=global";try{e=require("worker_threads").Worker}catch(e){}exports.default=e?function(r,n,o,a,s){var u=!1,i=new e(r+t,{eval:!0}).on("error",(function(e){return s(e,null)})).on("message",(function(e){return s(null,e)})).on("exit",(function(e){e&&!u&&s(Error("exited with code "+e),null)}));return i.postMessage(o,a),i.terminate=function(){return u=!0,e.prototype.terminate.call(i)},i}:function(e,t,r,n,o){setImmediate((function(){return o(Error("async operations unsupported - update to Node 12+ (or Node 10-11 with the --experimental-worker CLI flag)"),null)}));var a=function(){};return{terminate:a,postMessage:a}};return _f}:function(_f){"use strict";var e={};_f.default=function(r,t,s,a,n){var o=new Worker(e[t]||(e[t]=URL.createObjectURL(new Blob([r+';addEventListener("error",function(e){e=e.error;postMessage({$e$:[e.message,e.code,e.stack]})})'],{type:"text/javascript"}))));return o.onmessage=function(e){var r=e.data,t=r.$e$;if(t){var s=Error(t[0]);s.code=t[1],s.stack=t[2],n(s,null)}else n(null,r)},o.postMessage(s,a),o};return _f})({}),n=Uint8Array,r=Uint16Array,e=Int32Array,i=new n([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),o=new n([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),s=new n([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),a=function(t,n){for(var i=new r(31),o=0;o<31;++o)i[o]=n+=1<<t[o-1];var s=new e(i[30]);for(o=1;o<30;++o)for(var a=i[o];a<i[o+1];++a)s[a]=a-i[o]<<5|o;return{b:i,r:s}},u=a(i,2),h=u.b,f=u.r;h[28]=258,f[258]=28;for(var l=a(o,0),c=l.b,p=l.r,v=new r(32768),d=0;d<32768;++d){var g=(43690&d)>>1|(21845&d)<<1;v[d]=((65280&(g=(61680&(g=(52428&g)>>2|(13107&g)<<2))>>4|(3855&g)<<4))>>8|(255&g)<<8)>>1}var y=function(t,n,e){for(var i=t.length,o=0,s=new r(n);o<i;++o)t[o]&&++s[t[o]-1];var a,u=new r(n);for(o=1;o<n;++o)u[o]=u[o-1]+s[o-1]<<1;if(e){a=new r(1<<n);var h=15-n;for(o=0;o<i;++o)if(t[o])for(var f=o<<4|t[o],l=n-t[o],c=u[t[o]-1]++<<l,p=c|(1<<l)-1;c<=p;++c)a[v[c]>>h]=f}else for(a=new r(i),o=0;o<i;++o)t[o]&&(a[o]=v[u[t[o]-1]++]>>15-t[o]);return a},m=new n(288);for(d=0;d<144;++d)m[d]=8;for(d=144;d<256;++d)m[d]=9;for(d=256;d<280;++d)m[d]=7;for(d=280;d<288;++d)m[d]=8;var b=new n(32);for(d=0;d<32;++d)b[d]=5;var w=y(m,9,0),x=y(m,9,1),z=y(b,5,0),k=y(b,5,1),M=function(t){for(var n=t[0],r=1;r<t.length;++r)t[r]>n&&(n=t[r]);return n},S=function(t,n,r){var e=n/8|0;return(t[e]|t[e+1]<<8)>>(7&n)&r},A=function(t,n){var r=n/8|0;return(t[r]|t[r+1]<<8|t[r+2]<<16)>>(7&n)},T=function(t){return(t+7)/8|0},D=function(t,r,e){return(null==r||r<0)&&(r=0),(null==e||e>t.length)&&(e=t.length),new n(t.subarray(r,e))};_e.FlateErrorCode={UnexpectedEOF:0,InvalidBlockType:1,InvalidLengthLiteral:2,InvalidDistance:3,StreamFinished:4,NoStreamHandler:5,InvalidHeader:6,NoCallback:7,InvalidUTF8:8,ExtraFieldTooLong:9,InvalidDate:10,FilenameTooLong:11,StreamFinishing:12,InvalidZipData:13,UnknownCompressionMethod:14};var C=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],I=function(t,n,r){var e=Error(n||C[t]);if(e.code=t,Error.captureStackTrace&&Error.captureStackTrace(e,I),!r)throw e;return e},U=function(t,r,e,a){var u=t.length,f=a?a.length:0;if(!u||r.f&&!r.l)return e||new n(0);var l=!e,p=l||2!=r.i,v=r.i;l&&(e=new n(3*u));var d=function(t){var r=e.length;if(t>r){var i=new n(Math.max(2*r,t));i.set(e),e=i}},g=r.f||0,m=r.p||0,b=r.b||0,w=r.l,z=r.d,C=r.m,U=r.n,F=8*u;do{if(!w){g=S(t,m,1);var E=S(t,m+1,3);if(m+=3,!E){var Z=t[(J=T(m)+4)-4]|t[J-3]<<8,q=J+Z;if(q>u){v&&I(0);break}p&&d(b+Z),e.set(t.subarray(J,q),b),r.b=b+=Z,r.p=m=8*q,r.f=g;continue}if(1==E)w=x,z=k,C=9,U=5;else if(2==E){var O=S(t,m,31)+257,G=S(t,m+10,15)+4,L=O+S(t,m+5,31)+1;m+=14;for(var H=new n(L),j=new n(19),N=0;N<G;++N)j[s[N]]=S(t,m+3*N,7);m+=3*G;var P=M(j),B=(1<<P)-1,Y=y(j,P,1);for(N=0;N<L;){var J,K=Y[S(t,m,B)];if(m+=15&K,(J=K>>4)<16)H[N++]=J;else{var Q=0,R=0;for(16==J?(R=3+S(t,m,3),m+=2,Q=H[N-1]):17==J?(R=3+S(t,m,7),m+=3):18==J&&(R=11+S(t,m,127),m+=7);R--;)H[N++]=Q}}var V=H.subarray(0,O),W=H.subarray(O);C=M(V),U=M(W),w=y(V,C,1),z=y(W,U,1)}else I(1);if(m>F){v&&I(0);break}}p&&d(b+131072);for(var X=(1<<C)-1,$=(1<<U)-1,_=m;;_=m){var tt=(Q=w[A(t,m)&X])>>4;if((m+=15&Q)>F){v&&I(0);break}if(Q||I(2),tt<256)e[b++]=tt;else{if(256==tt){_=m,w=null;break}var nt=tt-254;tt>264&&(nt=S(t,m,(1<<(it=i[N=tt-257]))-1)+h[N],m+=it);var rt=z[A(t,m)&$],et=rt>>4;if(rt||I(3),m+=15&rt,W=c[et],et>3){var it=o[et];W+=A(t,m)&(1<<it)-1,m+=it}if(m>F){v&&I(0);break}p&&d(b+131072);var ot=b+nt;if(b<W){var st=f-W,at=Math.min(W,ot);for(st+b<0&&I(3);b<at;++b)e[b]=a[st+b]}for(;b<ot;++b)e[b]=e[b-W]}}r.l=w,r.p=_,r.b=b,r.f=g,w&&(g=1,r.m=C,r.d=z,r.n=U)}while(!g);return b!=e.length&&l?D(e,0,b):e.subarray(0,b)},F=function(t,n,r){var e=n/8|0;t[e]|=r<<=7&n,t[e+1]|=r>>8},E=function(t,n,r){var e=n/8|0;t[e]|=r<<=7&n,t[e+1]|=r>>8,t[e+2]|=r>>16},Z=function(t,e){for(var i=[],o=0;o<t.length;++o)t[o]&&i.push({s:o,f:t[o]});var s=i.length,a=i.slice();if(!s)return{t:N,l:0};if(1==s){var u=new n(i[0].s+1);return u[i[0].s]=1,{t:u,l:1}}i.sort((function(t,n){return t.f-n.f})),i.push({s:-1,f:25001});var h=i[0],f=i[1],l=0,c=1,p=2;for(i[0]={s:-1,f:h.f+f.f,l:h,r:f};c!=s-1;)h=i[i[l].f<i[p].f?l++:p++],f=i[l!=c&&i[l].f<i[p].f?l++:p++],i[c++]={s:-1,f:h.f+f.f,l:h,r:f};var v=a[0].s;for(o=1;o<s;++o)a[o].s>v&&(v=a[o].s);var d=new r(v+1),g=q(i[c-1],d,0);if(g>e){o=0;var y=0,m=g-e,b=1<<m;for(a.sort((function(t,n){return d[n.s]-d[t.s]||t.f-n.f}));o<s;++o){var w=a[o].s;if(!(d[w]>e))break;y+=b-(1<<g-d[w]),d[w]=e}for(y>>=m;y>0;){var x=a[o].s;d[x]<e?y-=1<<e-d[x]++-1:++o}for(;o>=0&&y;--o){var z=a[o].s;d[z]==e&&(--d[z],++y)}g=e}return{t:new n(d),l:g}},q=function(t,n,r){return-1==t.s?Math.max(q(t.l,n,r+1),q(t.r,n,r+1)):n[t.s]=r},O=function(t){for(var n=t.length;n&&!t[--n];);for(var e=new r(++n),i=0,o=t[0],s=1,a=function(t){e[i++]=t},u=1;u<=n;++u)if(t[u]==o&&u!=n)++s;else{if(!o&&s>2){for(;s>138;s-=138)a(32754);s>2&&(a(s>10?s-11<<5|28690:s-3<<5|12305),s=0)}else if(s>3){for(a(o),--s;s>6;s-=6)a(8304);s>2&&(a(s-3<<5|8208),s=0)}for(;s--;)a(o);s=1,o=t[u]}return{c:e.subarray(0,i),n:n}},G=function(t,n){for(var r=0,e=0;e<n.length;++e)r+=t[e]*n[e];return r},L=function(t,n,r){var e=r.length,i=T(n+2);t[i]=255&e,t[i+1]=e>>8,t[i+2]=255^t[i],t[i+3]=255^t[i+1];for(var o=0;o<e;++o)t[i+o+4]=r[o];return 8*(i+4+e)},H=function(t,n,e,a,u,h,f,l,c,p,v){F(n,v++,e),++u[256];for(var d=Z(u,15),g=d.t,x=d.l,k=Z(h,15),M=k.t,S=k.l,A=O(g),T=A.c,D=A.n,C=O(M),I=C.c,U=C.n,q=new r(19),H=0;H<T.length;++H)++q[31&T[H]];for(H=0;H<I.length;++H)++q[31&I[H]];for(var j=Z(q,7),N=j.t,P=j.l,B=19;B>4&&!N[s[B-1]];--B);var Y,J,K,Q,R=p+5<<3,V=G(u,m)+G(h,b)+f,W=G(u,g)+G(h,M)+f+14+3*B+G(q,N)+2*q[16]+3*q[17]+7*q[18];if(c>=0&&R<=V&&R<=W)return L(n,v,t.subarray(c,c+p));if(F(n,v,1+(W<V)),v+=2,W<V){Y=y(g,x,0),J=g,K=y(M,S,0),Q=M;var X=y(N,P,0);for(F(n,v,D-257),F(n,v+5,U-1),F(n,v+10,B-4),v+=14,H=0;H<B;++H)F(n,v+3*H,N[s[H]]);v+=3*B;for(var $=[T,I],_=0;_<2;++_){var tt=$[_];for(H=0;H<tt.length;++H)F(n,v,X[rt=31&tt[H]]),v+=N[rt],rt>15&&(F(n,v,tt[H]>>5&127),v+=tt[H]>>12)}}else Y=w,J=m,K=z,Q=b;for(H=0;H<l;++H){var nt=a[H];if(nt>255){var rt;E(n,v,Y[257+(rt=nt>>18&31)]),v+=J[rt+257],rt>7&&(F(n,v,nt>>23&31),v+=i[rt]);var et=31&nt;E(n,v,K[et]),v+=Q[et],et>3&&(E(n,v,nt>>5&8191),v+=o[et])}else E(n,v,Y[nt]),v+=J[nt]}return E(n,v,Y[256]),v+J[256]},j=new e([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),N=new n(0),P=function(t,s,a,u,h,l){var c=l.z||t.length,v=new n(u+c+5*(1+Math.ceil(c/7e3))+h),d=v.subarray(u,v.length-h),g=l.l,y=7&(l.r||0);if(s){y&&(d[0]=l.r>>3);for(var m=j[s-1],b=m>>13,w=8191&m,x=(1<<a)-1,z=l.p||new r(32768),k=l.h||new r(x+1),M=Math.ceil(a/3),S=2*M,A=function(n){return(t[n]^t[n+1]<<M^t[n+2]<<S)&x},C=new e(25e3),I=new r(288),U=new r(32),F=0,E=0,Z=l.i||0,q=0,O=l.w||0,G=0;Z+2<c;++Z){var N=A(Z),P=32767&Z,B=k[N];if(z[P]=B,k[N]=P,O<=Z){var Y=c-Z;if((F>7e3||q>24576)&&(Y>423||!g)){y=H(t,d,0,C,I,U,E,q,G,Z-G,y),q=F=E=0,G=Z;for(var J=0;J<286;++J)I[J]=0;for(J=0;J<30;++J)U[J]=0}var K=2,Q=0,R=w,V=P-B&32767;if(Y>2&&N==A(Z-V))for(var W=Math.min(b,Y)-1,X=Math.min(32767,Z),$=Math.min(258,Y);V<=X&&--R&&P!=B;){if(t[Z+K]==t[Z+K-V]){for(var _=0;_<$&&t[Z+_]==t[Z+_-V];++_);if(_>K){if(K=_,Q=V,_>W)break;var tt=Math.min(V,_-2),nt=0;for(J=0;J<tt;++J){var rt=Z-V+J&32767,et=rt-z[rt]&32767;et>nt&&(nt=et,B=rt)}}}V+=(P=B)-(B=z[P])&32767}if(Q){C[q++]=268435456|f[K]<<18|p[Q];var it=31&f[K],ot=31&p[Q];E+=i[it]+o[ot],++I[257+it],++U[ot],O=Z+K,++F}else C[q++]=t[Z],++I[t[Z]]}}for(Z=Math.max(Z,O);Z<c;++Z)C[q++]=t[Z],++I[t[Z]];y=H(t,d,g,C,I,U,E,q,G,Z-G,y),g||(l.r=7&y|d[y/8|0]<<3,y-=7,l.h=k,l.p=z,l.i=Z,l.w=O)}else{for(Z=l.w||0;Z<c+g;Z+=65535){var st=Z+65535;st>=c&&(d[y/8|0]=g,st=c),y=L(d,y+1,t.subarray(Z,st))}l.i=c}return D(v,0,u+T(y)+h)},B=function(){for(var t=new Int32Array(256),n=0;n<256;++n){for(var r=n,e=9;--e;)r=(1&r&&-306674912)^r>>>1;t[n]=r}return t}(),Y=function(){var t=-1;return{p:function(n){for(var r=t,e=0;e<n.length;++e)r=B[255&r^n[e]]^r>>>8;t=r},d:function(){return~t}}},J=function(){var t=1,n=0;return{p:function(r){for(var e=t,i=n,o=0|r.length,s=0;s!=o;){for(var a=Math.min(s+2655,o);s<a;++s)i+=e+=r[s];e=(65535&e)+15*(e>>16),i=(65535&i)+15*(i>>16)}t=e,n=i},d:function(){return(255&(t%=65521))<<24|(65280&t)<<8|(255&(n%=65521))<<8|n>>8}}},K=function(t,r,e,i,o){if(!o&&(o={l:1},r.dictionary)){var s=r.dictionary.subarray(-32768),a=new n(s.length+t.length);a.set(s),a.set(t,s.length),t=a,o.w=s.length}return P(t,null==r.level?6:r.level,null==r.mem?o.l?Math.ceil(1.5*Math.max(8,Math.min(13,Math.log(t.length)))):20:12+r.mem,e,i,o)},Q=function(t,n){var r={};for(var e in t)r[e]=t[e];for(var e in n)r[e]=n[e];return r},R=function(t,n,r){for(var e=t(),i=""+t,o=i.slice(i.indexOf("[")+1,i.lastIndexOf("]")).replace(/\s+/g,"").split(","),s=0;s<e.length;++s){var a=e[s],u=o[s];if("function"==typeof a){n+=";"+u+"=";var h=""+a;if(a.prototype)if(-1!=h.indexOf("[native code]")){var f=h.indexOf(" ",8)+1;n+=h.slice(f,h.indexOf("(",f))}else for(var l in n+=h,a.prototype)n+=";"+u+".prototype."+l+"="+a.prototype[l];else n+=h}else r[u]=a}return n},V=[],W=function(t){var n=[];for(var r in t)t[r].buffer&&n.push((t[r]=new t[r].constructor(t[r])).buffer);return n},X=function(n,r,e,i){if(!V[e]){for(var o="",s={},a=n.length-1,u=0;u<a;++u)o=R(n[u],o,s);V[e]={c:R(n[a],o,s),e:s}}var h=Q({},V[e].e);return(0,t.default)(V[e].c+";onmessage=function(e){for(var k in e.data)self[k]=e.data[k];onmessage="+r+"}",e,h,W(h),i)},$=function(){return[n,r,e,i,o,s,h,c,x,k,v,C,y,M,S,A,T,D,I,U,Tt,it,ot]},_=function(){return[n,r,e,i,o,s,f,p,w,m,z,b,v,j,N,y,F,E,Z,q,O,G,L,H,T,D,P,K,kt,it]},tt=function(){return[pt,gt,ct,Y,B]},nt=function(){return[vt,dt]},rt=function(){return[yt,ct,J]},et=function(){return[mt]},it=function(t){return postMessage(t,[t.buffer])},ot=function(t){return t&&{out:t.size&&new n(t.size),dictionary:t.dictionary}},st=function(t,n,r,e,i,o){var s=X(r,e,i,(function(t,n){s.terminate(),o(t,n)}));return s.postMessage([t,n],n.consume?[t.buffer]:[]),function(){s.terminate()}},at=function(t){return t.ondata=function(t,n){return postMessage([t,n],[t.buffer])},function(n){n.data.length?(t.push(n.data[0],n.data[1]),postMessage([n.data[0].length])):t.flush()}},ut=function(t,n,r,e,i,o,s){var a,u=X(t,e,i,(function(t,r){t?(u.terminate(),n.ondata.call(n,t)):Array.isArray(r)?1==r.length?(n.queuedSize-=r[0],n.ondrain&&n.ondrain(r[0])):(r[1]&&u.terminate(),n.ondata.call(n,t,r[0],r[1])):s(r)}));u.postMessage(r),n.queuedSize=0,n.push=function(t,r){n.ondata||I(5),a&&n.ondata(I(4,0,1),null,!!r),n.queuedSize+=t.length,u.postMessage([t,a=r],[t.buffer])},n.terminate=function(){u.terminate()},o&&(n.flush=function(){u.postMessage([])})},ht=function(t,n){return t[n]|t[n+1]<<8},ft=function(t,n){return(t[n]|t[n+1]<<8|t[n+2]<<16|t[n+3]<<24)>>>0},lt=function(t,n){return ft(t,n)+4294967296*ft(t,n+4)},ct=function(t,n,r){for(;r;++n)t[n]=r,r>>>=8},pt=function(t,n){var r=n.filename;if(t[0]=31,t[1]=139,t[2]=8,t[8]=n.level<2?4:9==n.level?2:0,t[9]=3,0!=n.mtime&&ct(t,4,Math.floor(new Date(n.mtime||Date.now())/1e3)),r){t[3]=8;for(var e=0;e<=r.length;++e)t[e+10]=r.charCodeAt(e)}},vt=function(t){31==t[0]&&139==t[1]&&8==t[2]||I(6,"invalid gzip data");var n=t[3],r=10;4&n&&(r+=2+(t[10]|t[11]<<8));for(var e=(n>>3&1)+(n>>4&1);e>0;e-=!t[r++]);return r+(2&n)},dt=function(t){var n=t.length;return(t[n-4]|t[n-3]<<8|t[n-2]<<16|t[n-1]<<24)>>>0},gt=function(t){return 10+(t.filename?t.filename.length+1:0)},yt=function(t,n){var r=n.level,e=0==r?0:r<6?1:9==r?3:2;if(t[0]=120,t[1]=e<<6|(n.dictionary&&32),t[1]|=31-(t[0]<<8|t[1])%31,n.dictionary){var i=J();i.p(n.dictionary),ct(t,2,i.d())}},mt=function(t,n){return(8!=(15&t[0])||t[0]>>4>7||(t[0]<<8|t[1])%31)&&I(6,"invalid zlib data"),(t[1]>>5&1)==+!n&&I(6,"invalid zlib data: "+(32&t[1]?"need":"unexpected")+" dictionary"),2+(t[1]>>3&4)};function bt(t,n){return"function"==typeof t&&(n=t,t={}),this.ondata=n,t}var wt=function(){function t(t,r){if("function"==typeof t&&(r=t,t={}),this.ondata=r,this.o=t||{},this.s={l:0,i:32768,w:32768,z:32768},this.b=new n(98304),this.o.dictionary){var e=this.o.dictionary.subarray(-32768);this.b.set(e,32768-e.length),this.s.i=32768-e.length}}return t.prototype.p=function(t,n){this.ondata(K(t,this.o,0,0,this.s),n)},t.prototype.push=function(t,r){this.ondata||I(5),this.s.l&&I(4);var e=t.length+this.s.z;if(e>this.b.length){if(e>2*this.b.length-32768){var i=new n(-32768&e);i.set(this.b.subarray(0,this.s.z)),this.b=i}var o=this.b.length-this.s.z;this.b.set(t.subarray(0,o),this.s.z),this.s.z=this.b.length,this.p(this.b,!1),this.b.set(this.b.subarray(-32768)),this.b.set(t.subarray(o),32768),this.s.z=t.length-o+32768,this.s.i=32766,this.s.w=32768}else this.b.set(t,this.s.z),this.s.z+=t.length;this.s.l=1&r,(this.s.z>this.s.w+8191||r)&&(this.p(this.b,r||!1),this.s.w=this.s.i,this.s.i-=2)},t.prototype.flush=function(){this.ondata||I(5),this.s.l&&I(4),this.p(this.b,!1),this.s.w=this.s.i,this.s.i-=2},t}();_e.Deflate=wt;var xt=function(){return function(t,n){ut([_,function(){return[at,wt]}],this,bt.call(this,t,n),(function(t){var n=new wt(t.data);onmessage=at(n)}),6,1)}}();function zt(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[_],(function(t){return it(kt(t.data[0],t.data[1]))}),0,r)}function kt(t,n){return K(t,n||{},0,0)}_e.AsyncDeflate=xt,_e.deflate=zt,_e.deflateSync=kt;var Mt=function(){function t(t,r){"function"==typeof t&&(r=t,t={}),this.ondata=r;var e=t&&t.dictionary&&t.dictionary.subarray(-32768);this.s={i:0,b:e?e.length:0},this.o=new n(32768),this.p=new n(0),e&&this.o.set(e)}return t.prototype.e=function(t){if(this.ondata||I(5),this.d&&I(4),this.p.length){if(t.length){var r=new n(this.p.length+t.length);r.set(this.p),r.set(t,this.p.length),this.p=r}}else this.p=t},t.prototype.c=function(t){this.s.i=+(this.d=t||!1);var n=this.s.b,r=U(this.p,this.s,this.o);this.ondata(D(r,n,this.s.b),this.d),this.o=D(r,this.s.b-32768),this.s.b=this.o.length,this.p=D(this.p,this.s.p/8|0),this.s.p&=7},t.prototype.push=function(t,n){this.e(t),this.c(n)},t}();_e.Inflate=Mt;var St=function(){return function(t,n){ut([$,function(){return[at,Mt]}],this,bt.call(this,t,n),(function(t){var n=new Mt(t.data);onmessage=at(n)}),7,0)}}();function At(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[$],(function(t){return it(Tt(t.data[0],ot(t.data[1])))}),1,r)}function Tt(t,n){return U(t,{i:2},n&&n.out,n&&n.dictionary)}_e.AsyncInflate=St,_e.inflate=At,_e.inflateSync=Tt;var Dt=function(){function t(t,n){this.c=Y(),this.l=0,this.v=1,wt.call(this,t,n)}return t.prototype.push=function(t,n){this.c.p(t),this.l+=t.length,wt.prototype.push.call(this,t,n)},t.prototype.p=function(t,n){var r=K(t,this.o,this.v&&gt(this.o),n&&8,this.s);this.v&&(pt(r,this.o),this.v=0),n&&(ct(r,r.length-8,this.c.d()),ct(r,r.length-4,this.l)),this.ondata(r,n)},t.prototype.flush=function(){wt.prototype.flush.call(this)},t}();_e.Gzip=Dt,_e.Compress=Dt;var Ct=function(){return function(t,n){ut([_,tt,function(){return[at,wt,Dt]}],this,bt.call(this,t,n),(function(t){var n=new Dt(t.data);onmessage=at(n)}),8,1)}}();function It(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[_,tt,function(){return[Ut]}],(function(t){return it(Ut(t.data[0],t.data[1]))}),2,r)}function Ut(t,n){n||(n={});var r=Y(),e=t.length;r.p(t);var i=K(t,n,gt(n),8),o=i.length;return pt(i,n),ct(i,o-8,r.d()),ct(i,o-4,e),i}_e.AsyncGzip=Ct,_e.AsyncCompress=Ct,_e.gzip=It,_e.compress=It,_e.gzipSync=Ut,_e.compressSync=Ut;var Ft=function(){function t(t,n){this.v=1,this.r=0,Mt.call(this,t,n)}return t.prototype.push=function(t,r){if(Mt.prototype.e.call(this,t),this.r+=t.length,this.v){var e=this.p.subarray(this.v-1),i=e.length>3?vt(e):4;if(i>e.length){if(!r)return}else this.v>1&&this.onmember&&this.onmember(this.r-e.length);this.p=e.subarray(i),this.v=0}Mt.prototype.c.call(this,r),!this.s.f||this.s.l||r||(this.v=T(this.s.p)+9,this.s={i:0},this.o=new n(0),this.push(new n(0),r))},t}();_e.Gunzip=Ft;var Et=function(){return function(t,n){var r=this;ut([$,nt,function(){return[at,Mt,Ft]}],this,bt.call(this,t,n),(function(t){var n=new Ft(t.data);n.onmember=function(t){return postMessage(t)},onmessage=at(n)}),9,0,(function(t){return r.onmember&&r.onmember(t)}))}}();function Zt(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[$,nt,function(){return[qt]}],(function(t){return it(qt(t.data[0],t.data[1]))}),3,r)}function qt(t,r){var e=vt(t);return e+8>t.length&&I(6,"invalid gzip data"),U(t.subarray(e,-8),{i:2},r&&r.out||new n(dt(t)),r&&r.dictionary)}_e.AsyncGunzip=Et,_e.gunzip=Zt,_e.gunzipSync=qt;var Ot=function(){function t(t,n){this.c=J(),this.v=1,wt.call(this,t,n)}return t.prototype.push=function(t,n){this.c.p(t),wt.prototype.push.call(this,t,n)},t.prototype.p=function(t,n){var r=K(t,this.o,this.v&&(this.o.dictionary?6:2),n&&4,this.s);this.v&&(yt(r,this.o),this.v=0),n&&ct(r,r.length-4,this.c.d()),this.ondata(r,n)},t.prototype.flush=function(){wt.prototype.flush.call(this)},t}();_e.Zlib=Ot;var Gt=function(){return function(t,n){ut([_,rt,function(){return[at,wt,Ot]}],this,bt.call(this,t,n),(function(t){var n=new Ot(t.data);onmessage=at(n)}),10,1)}}();function Lt(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[_,rt,function(){return[Ht]}],(function(t){return it(Ht(t.data[0],t.data[1]))}),4,r)}function Ht(t,n){n||(n={});var r=J();r.p(t);var e=K(t,n,n.dictionary?6:2,4);return yt(e,n),ct(e,e.length-4,r.d()),e}_e.AsyncZlib=Gt,_e.zlib=Lt,_e.zlibSync=Ht;var jt=function(){function t(t,n){Mt.call(this,t,n),this.v=t&&t.dictionary?2:1}return t.prototype.push=function(t,n){if(Mt.prototype.e.call(this,t),this.v){if(this.p.length<6&&!n)return;this.p=this.p.subarray(mt(this.p,this.v-1)),this.v=0}n&&(this.p.length<4&&I(6,"invalid zlib data"),this.p=this.p.subarray(0,-4)),Mt.prototype.c.call(this,n)},t}();_e.Unzlib=jt;var Nt=function(){return function(t,n){ut([$,et,function(){return[at,Mt,jt]}],this,bt.call(this,t,n),(function(t){var n=new jt(t.data);onmessage=at(n)}),11,0)}}();function Pt(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),st(t,n,[$,et,function(){return[Bt]}],(function(t){return it(Bt(t.data[0],ot(t.data[1])))}),5,r)}function Bt(t,n){return U(t.subarray(mt(t,n&&n.dictionary),-4),{i:2},n&&n.out,n&&n.dictionary)}_e.AsyncUnzlib=Nt,_e.unzlib=Pt,_e.unzlibSync=Bt;var Yt=function(){function t(t,n){this.o=bt.call(this,t,n)||{},this.G=Ft,this.I=Mt,this.Z=jt}return t.prototype.i=function(){var t=this;this.s.ondata=function(n,r){t.ondata(n,r)}},t.prototype.push=function(t,r){if(this.ondata||I(5),this.s)this.s.push(t,r);else{if(this.p&&this.p.length){var e=new n(this.p.length+t.length);e.set(this.p),e.set(t,this.p.length)}else this.p=t;this.p.length>2&&(this.s=31==this.p[0]&&139==this.p[1]&&8==this.p[2]?new this.G(this.o):8!=(15&this.p[0])||this.p[0]>>4>7||(this.p[0]<<8|this.p[1])%31?new this.I(this.o):new this.Z(this.o),this.i(),this.s.push(this.p,r),this.p=null)}},t}();_e.Decompress=Yt;var Jt=function(){function t(t,n){Yt.call(this,t,n),this.queuedSize=0,this.G=Et,this.I=St,this.Z=Nt}return t.prototype.i=function(){var t=this;this.s.ondata=function(n,r,e){t.ondata(n,r,e)},this.s.ondrain=function(n){t.queuedSize-=n,t.ondrain&&t.ondrain(n)}},t.prototype.push=function(t,n){this.queuedSize+=t.length,Yt.prototype.push.call(this,t,n)},t}();function Kt(t,n,r){return r||(r=n,n={}),"function"!=typeof r&&I(7),31==t[0]&&139==t[1]&&8==t[2]?Zt(t,n,r):8!=(15&t[0])||t[0]>>4>7||(t[0]<<8|t[1])%31?At(t,n,r):Pt(t,n,r)}function Qt(t,n){return 31==t[0]&&139==t[1]&&8==t[2]?qt(t,n):8!=(15&t[0])||t[0]>>4>7||(t[0]<<8|t[1])%31?Tt(t,n):Bt(t,n)}_e.AsyncDecompress=Jt,_e.decompress=Kt,_e.decompressSync=Qt;var Rt=function(t,r,e,i){for(var o in t){var s=t[o],a=r+o,u=i;Array.isArray(s)&&(u=Q(i,s[1]),s=s[0]),s instanceof n?e[a]=[s,u]:(e[a+="/"]=[new n(0),u],Rt(s,a,e,i))}},Vt="undefined"!=typeof TextEncoder&&new TextEncoder,Wt="undefined"!=typeof TextDecoder&&new TextDecoder,Xt=0;try{Wt.decode(N,{stream:!0}),Xt=1}catch(t){}var $t=function(t){for(var n="",r=0;;){var e=t[r++],i=(e>127)+(e>223)+(e>239);if(r+i>t.length)return{s:n,r:D(t,r-1)};i?3==i?(e=((15&e)<<18|(63&t[r++])<<12|(63&t[r++])<<6|63&t[r++])-65536,n+=String.fromCharCode(55296|e>>10,56320|1023&e)):n+=String.fromCharCode(1&i?(31&e)<<6|63&t[r++]:(15&e)<<12|(63&t[r++])<<6|63&t[r++]):n+=String.fromCharCode(e)}},_t=function(){function t(t){this.ondata=t,Xt?this.t=new TextDecoder:this.p=N}return t.prototype.push=function(t,r){if(this.ondata||I(5),r=!!r,this.t)return this.ondata(this.t.decode(t,{stream:!0}),r),void(r&&(this.t.decode().length&&I(8),this.t=null));this.p||I(4);var e=new n(this.p.length+t.length);e.set(this.p),e.set(t,this.p.length);var i=$t(e),o=i.s,s=i.r;r?(s.length&&I(8),this.p=null):this.p=s,this.ondata(o,r)},t}();_e.DecodeUTF8=_t;var tn=function(){function t(t){this.ondata=t}return t.prototype.push=function(t,n){this.ondata||I(5),this.d&&I(4),this.ondata(nn(t),this.d=n||!1)},t}();function nn(t,r){if(r){for(var e=new n(t.length),i=0;i<t.length;++i)e[i]=t.charCodeAt(i);return e}if(Vt)return Vt.encode(t);var o=t.length,s=new n(t.length+(t.length>>1)),a=0,u=function(t){s[a++]=t};for(i=0;i<o;++i){if(a+5>s.length){var h=new n(a+8+(o-i<<1));h.set(s),s=h}var f=t.charCodeAt(i);f<128||r?u(f):f<2048?(u(192|f>>6),u(128|63&f)):f>55295&&f<57344?(u(240|(f=65536+(1047552&f)|1023&t.charCodeAt(++i))>>18),u(128|f>>12&63),u(128|f>>6&63),u(128|63&f)):(u(224|f>>12),u(128|f>>6&63),u(128|63&f))}return D(s,0,a)}function rn(t,n){if(n){for(var r="",e=0;e<t.length;e+=16384)r+=String.fromCharCode.apply(null,t.subarray(e,e+16384));return r}if(Wt)return Wt.decode(t);var i=$t(t),o=i.s;return(r=i.r).length&&I(8),o}_e.EncodeUTF8=tn,_e.strToU8=nn,_e.strFromU8=rn;var en=function(t){return 1==t?3:t<6?2:9==t?1:0},on=function(t,n){return n+30+ht(t,n+26)+ht(t,n+28)},sn=function(t,n,r){var e=ht(t,n+28),i=rn(t.subarray(n+46,n+46+e),!(2048&ht(t,n+8))),o=n+46+e,s=ft(t,n+20),a=r&&4294967295==s?an(t,o):[s,ft(t,n+24),ft(t,n+42)],u=a[0],h=a[1],f=a[2];return[ht(t,n+10),u,h,i,o+ht(t,n+30)+ht(t,n+32),f]},an=function(t,n){for(;1!=ht(t,n);n+=4+ht(t,n+2));return[lt(t,n+12),lt(t,n+4),lt(t,n+20)]},un=function(t){var n=0;if(t)for(var r in t){var e=t[r].length;e>65535&&I(9),n+=e+4}return n},hn=function(t,n,r,e,i,o,s,a){var u=e.length,h=r.extra,f=a&&a.length,l=un(h);ct(t,n,null!=s?33639248:67324752),n+=4,null!=s&&(t[n++]=20,t[n++]=r.os),t[n]=20,n+=2,t[n++]=r.flag<<1|(o<0&&8),t[n++]=i&&8,t[n++]=255&r.compression,t[n++]=r.compression>>8;var c=new Date(null==r.mtime?Date.now():r.mtime),p=c.getFullYear()-1980;if((p<0||p>119)&&I(10),ct(t,n,p<<25|c.getMonth()+1<<21|c.getDate()<<16|c.getHours()<<11|c.getMinutes()<<5|c.getSeconds()>>1),n+=4,-1!=o&&(ct(t,n,r.crc),ct(t,n+4,o<0?-o-2:o),ct(t,n+8,r.size)),ct(t,n+12,u),ct(t,n+14,l),n+=16,null!=s&&(ct(t,n,f),ct(t,n+6,r.attrs),ct(t,n+10,s),n+=14),t.set(e,n),n+=u,l)for(var v in h){var d=h[v],g=d.length;ct(t,n,+v),ct(t,n+2,g),t.set(d,n+4),n+=4+g}return f&&(t.set(a,n),n+=f),n},fn=function(t,n,r,e,i){ct(t,n,101010256),ct(t,n+8,r),ct(t,n+10,r),ct(t,n+12,e),ct(t,n+16,i)},ln=function(){function t(t){this.filename=t,this.c=Y(),this.size=0,this.compression=0}return t.prototype.process=function(t,n){this.ondata(null,t,n)},t.prototype.push=function(t,n){this.ondata||I(5),this.c.p(t),this.size+=t.length,n&&(this.crc=this.c.d()),this.process(t,n||!1)},t}();_e.ZipPassThrough=ln;var cn=function(){function t(t,n){var r=this;n||(n={}),ln.call(this,t),this.d=new wt(n,(function(t,n){r.ondata(null,t,n)})),this.compression=8,this.flag=en(n.level)}return t.prototype.process=function(t,n){try{this.d.push(t,n)}catch(t){this.ondata(t,null,n)}},t.prototype.push=function(t,n){ln.prototype.push.call(this,t,n)},t}();_e.ZipDeflate=cn;var pn=function(){function t(t,n){var r=this;n||(n={}),ln.call(this,t),this.d=new xt(n,(function(t,n,e){r.ondata(t,n,e)})),this.compression=8,this.flag=en(n.level),this.terminate=this.d.terminate}return t.prototype.process=function(t,n){this.d.push(t,n)},t.prototype.push=function(t,n){ln.prototype.push.call(this,t,n)},t}();_e.AsyncZipDeflate=pn;var vn=function(){function t(t){this.ondata=t,this.u=[],this.d=1}return t.prototype.add=function(t){var r=this;if(this.ondata||I(5),2&this.d)this.ondata(I(4+8*(1&this.d),0,1),null,!1);else{var e=nn(t.filename),i=e.length,o=t.comment,s=o&&nn(o),a=i!=t.filename.length||s&&o.length!=s.length,u=i+un(t.extra)+30;i>65535&&this.ondata(I(11,0,1),null,!1);var h=new n(u);hn(h,0,t,e,a,-1);var f=[h],l=function(){for(var t=0,n=f;t<n.length;t++)r.ondata(null,n[t],!1);f=[]},c=this.d;this.d=0;var p=this.u.length,v=Q(t,{f:e,u:a,o:s,t:function(){t.terminate&&t.terminate()},r:function(){if(l(),c){var t=r.u[p+1];t?t.r():r.d=1}c=1}}),d=0;t.ondata=function(e,i,o){if(e)r.ondata(e,i,o),r.terminate();else if(d+=i.length,f.push(i),o){var s=new n(16);ct(s,0,134695760),ct(s,4,t.crc),ct(s,8,d),ct(s,12,t.size),f.push(s),v.c=d,v.b=u+d+16,v.crc=t.crc,v.size=t.size,c&&v.r(),c=1}else c&&l()},this.u.push(v)}},t.prototype.end=function(){var t=this;2&this.d?this.ondata(I(4+8*(1&this.d),0,1),null,!0):(this.d?this.e():this.u.push({r:function(){1&t.d&&(t.u.splice(-1,1),t.e())},t:function(){}}),this.d=3)},t.prototype.e=function(){for(var t=0,r=0,e=0,i=0,o=this.u;i<o.length;i++)e+=46+(h=o[i]).f.length+un(h.extra)+(h.o?h.o.length:0);for(var s=new n(e+22),a=0,u=this.u;a<u.length;a++){var h;hn(s,t,h=u[a],h.f,h.u,-h.c-2,r,h.o),t+=46+h.f.length+un(h.extra)+(h.o?h.o.length:0),r+=h.b}fn(s,t,this.u.length,e,r),this.ondata(null,s,!0),this.d=2},t.prototype.terminate=function(){for(var t=0,n=this.u;t<n.length;t++)n[t].t();this.d=2},t}();function dn(t,r,e){e||(e=r,r={}),"function"!=typeof e&&I(7);var i={};Rt(t,"",i,r);var o=Object.keys(i),s=o.length,a=0,u=0,h=s,f=Array(s),l=[],c=function(){for(var t=0;t<l.length;++t)l[t]()},p=function(t,n){xn((function(){e(t,n)}))};xn((function(){p=e}));var v=function(){var t=new n(u+22),r=a,e=u-a;u=0;for(var i=0;i<h;++i){var o=f[i];try{var s=o.c.length;hn(t,u,o,o.f,o.u,s);var l=30+o.f.length+un(o.extra),c=u+l;t.set(o.c,c),hn(t,a,o,o.f,o.u,s,u,o.m),a+=16+l+(o.m?o.m.length:0),u=c+s}catch(t){return p(t,null)}}fn(t,a,f.length,e,r),p(null,t)};s||v();for(var d=function(t){var n=o[t],r=i[n],e=r[0],h=r[1],d=Y(),g=e.length;d.p(e);var y=nn(n),m=y.length,b=h.comment,w=b&&nn(b),x=w&&w.length,z=un(h.extra),k=0==h.level?0:8,M=function(r,e){if(r)c(),p(r,null);else{var i=e.length;f[t]=Q(h,{size:g,crc:d.d(),c:e,f:y,m:w,u:m!=n.length||w&&b.length!=x,compression:k}),a+=30+m+z+i,u+=76+2*(m+z)+(x||0)+i,--s||v()}};if(m>65535&&M(I(11,0,1),null),k)if(g<16e4)try{M(null,kt(e,h))}catch(t){M(t,null)}else l.push(zt(e,h,M));else M(null,e)},g=0;g<h;++g)d(g);return c}function gn(t,r){r||(r={});var e={},i=[];Rt(t,"",e,r);var o=0,s=0;for(var a in e){var u=e[a],h=u[0],f=u[1],l=0==f.level?0:8,c=(M=nn(a)).length,p=f.comment,v=p&&nn(p),d=v&&v.length,g=un(f.extra);c>65535&&I(11);var y=l?kt(h,f):h,m=y.length,b=Y();b.p(h),i.push(Q(f,{size:h.length,crc:b.d(),c:y,f:M,m:v,u:c!=a.length||v&&p.length!=d,o:o,compression:l})),o+=30+c+g+m,s+=76+2*(c+g)+(d||0)+m}for(var w=new n(s+22),x=o,z=s-o,k=0;k<i.length;++k){var M;hn(w,(M=i[k]).o,M,M.f,M.u,M.c.length);var S=30+M.f.length+un(M.extra);w.set(M.c,M.o+S),hn(w,o,M,M.f,M.u,M.c.length,M.o,M.m),o+=16+S+(M.m?M.m.length:0)}return fn(w,o,i.length,z,x),w}_e.Zip=vn,_e.zip=dn,_e.zipSync=gn;var yn=function(){function t(){}return t.prototype.push=function(t,n){this.ondata(null,t,n)},t.compression=0,t}();_e.UnzipPassThrough=yn;var mn=function(){function t(){var t=this;this.i=new Mt((function(n,r){t.ondata(null,n,r)}))}return t.prototype.push=function(t,n){try{this.i.push(t,n)}catch(t){this.ondata(t,null,n)}},t.compression=8,t}();_e.UnzipInflate=mn;var bn=function(){function t(t,n){var r=this;n<32e4?this.i=new Mt((function(t,n){r.ondata(null,t,n)})):(this.i=new St((function(t,n,e){r.ondata(t,n,e)})),this.terminate=this.i.terminate)}return t.prototype.push=function(t,n){this.i.terminate&&(t=D(t,0)),this.i.push(t,n)},t.compression=8,t}();_e.AsyncUnzipInflate=bn;var wn=function(){function t(t){this.onfile=t,this.k=[],this.o={0:yn},this.p=N}return t.prototype.push=function(t,r){var e=this;if(this.onfile||I(5),this.p||I(4),this.c>0){var i=Math.min(this.c,t.length),o=t.subarray(0,i);if(this.c-=i,this.d?this.d.push(o,!this.c):this.k[0].push(o),(t=t.subarray(i)).length)return this.push(t,r)}else{var s=0,a=0,u=void 0,h=void 0;this.p.length?t.length?((h=new n(this.p.length+t.length)).set(this.p),h.set(t,this.p.length)):h=this.p:h=t;for(var f=h.length,l=this.c,c=l&&this.d,p=function(){var t,n=ft(h,a);if(67324752==n){s=1,u=a,v.d=null,v.c=0;var r=ht(h,a+6),i=ht(h,a+8),o=2048&r,c=8&r,p=ht(h,a+26),d=ht(h,a+28);if(f>a+30+p+d){var g=[];v.k.unshift(g),s=2;var y,m=ft(h,a+18),b=ft(h,a+22),w=rn(h.subarray(a+30,a+=30+p),!o);4294967295==m?(t=c?[-2]:an(h,a),m=t[0],b=t[1]):c&&(m=-1),a+=d,v.c=m;var x={name:w,compression:i,start:function(){if(x.ondata||I(5),m){var t=e.o[i];t||x.ondata(I(14,"unknown compression type "+i,1),null,!1),(y=m<0?new t(w):new t(w,m,b)).ondata=function(t,n,r){x.ondata(t,n,r)};for(var n=0,r=g;n<r.length;n++)y.push(r[n],!1);e.k[0]==g&&e.c?e.d=y:y.push(N,!0)}else x.ondata(null,N,!0)},terminate:function(){y&&y.terminate&&y.terminate()}};m>=0&&(x.size=m,x.originalSize=b),v.onfile(x)}return"break"}if(l){if(134695760==n)return u=a+=12+(-2==l&&8),s=3,v.c=0,"break";if(33639248==n)return u=a-=4,s=3,v.c=0,"break"}},v=this;a<f-4&&"break"!==p();++a);if(this.p=N,l<0){var d=h.subarray(0,s?u-12-(-2==l&&8)-(134695760==ft(h,u-16)&&4):a);c?c.push(d,!!s):this.k[+(2==s)].push(d)}if(2&s)return this.push(h.subarray(a),r);this.p=h.subarray(a)}r&&(this.c&&I(13),this.p=null)},t.prototype.register=function(t){this.o[t.compression]=t},t}();_e.Unzip=wn;var xn="function"==typeof queueMicrotask?queueMicrotask:"function"==typeof setTimeout?setTimeout:function(t){t()};function zn(t,r,e){e||(e=r,r={}),"function"!=typeof e&&I(7);var i=[],o=function(){for(var t=0;t<i.length;++t)i[t]()},s={},a=function(t,n){xn((function(){e(t,n)}))};xn((function(){a=e}));for(var u=t.length-22;101010256!=ft(t,u);--u)if(!u||t.length-u>65558)return a(I(13,0,1),null),o;var h=ht(t,u+8);if(h){var f=h,l=ft(t,u+16),c=4294967295==l||65535==f;if(c){var p=ft(t,u-12);(c=101075792==ft(t,p))&&(f=h=ft(t,p+32),l=ft(t,p+48))}for(var v=r&&r.filter,d=function(r){var e=sn(t,l,c),u=e[0],f=e[1],p=e[2],d=e[3],g=e[4],y=on(t,e[5]);l=g;var m=function(t,n){t?(o(),a(t,null)):(n&&(s[d]=n),--h||a(null,s))};if(!v||v({name:d,size:f,originalSize:p,compression:u}))if(u)if(8==u){var b=t.subarray(y,y+f);if(p<524288||f>.8*p)try{m(null,Tt(b,{out:new n(p)}))}catch(t){m(t,null)}else i.push(At(b,{size:p},m))}else m(I(14,"unknown compression type "+u,1),null);else m(null,D(t,y,y+f));else m(null,null)},g=0;g<f;++g)d()}else a(null,{});return o}function kn(t,r){for(var e={},i=t.length-22;101010256!=ft(t,i);--i)(!i||t.length-i>65558)&&I(13);var o=ht(t,i+8);if(!o)return{};var s=ft(t,i+16),a=4294967295==s||65535==o;if(a){var u=ft(t,i-12);(a=101075792==ft(t,u))&&(o=ft(t,u+32),s=ft(t,u+48))}for(var h=r&&r.filter,f=0;f<o;++f){var l=sn(t,s,a),c=l[0],p=l[1],v=l[2],d=l[3],g=l[4],y=on(t,l[5]);s=g,h&&!h({name:d,size:p,originalSize:v,compression:c})||(c?8==c?e[d]=Tt(t.subarray(y,y+p),{out:new n(v)}):I(14,"unknown compression type "+c):e[d]=D(t,y,y+p))}return e}_e.unzip=zn,_e.unzipSync=kn;return _e});</script>
+<script id="s-core">/* Lithophane Creator core: photo -> colour separation -> solid meshes -> 3MF.
+   No DOM. Runs in a Web Worker and in Node (see test.js). */
+(function (root) {
+  'use strict';
+  const NODE = typeof module !== 'undefined' && module.exports;
+  const fflate = NODE ? require('../lib/fflate.js') : root.fflate;
+
+  const LH = 0.1, SKIN = 0.2, CAP = 0.2, BED = 256;
+  const KW = 1.05;            // how fast white PLA blocks light, per mm (natural log)
+  const PX = 0.4;             // brightness detail, mm
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const LIN = Float32Array.from({ length: 256 }, (_, i) => lin(i));
+  const enc = v => v <= 0 ? 0 : v >= 1 ? 255 : 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+  const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const r4 = n => Math.round(n * 1e4) / 1e4;
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+  /* Everything about size that both the preview and the mesh need. */
+  function layout(p) {
+    const color = p.mode === 'color', m = p.margins;
+    const f = color ? Math.max(1, Math.round(p.cell / PX)) : 1;
+    const nx = f * Math.max(4, Math.round(p.w / (PX * f))), ny = f * Math.max(4, Math.round(p.h / (PX * f)));
+    const L = color ? p.levels : 0;
+    const tmin = color ? r4(SKIN + 3 * L * LH + CAP) : 0.8;
+    const tmax = r4(tmin + p.depth);
+    const frame = Math.max(p.frameT || 0, tmin);
+    return { color, f, nx, ny, ncx: nx / f, ncy: ny / f, L, tmin, tmax, frame, W: r4(p.w + m.l + m.r), H: r4(p.h + m.t + m.b) };
+  }
+
+  /* rgba: nx*ny pixels, row 0 = top of the photo. */
+  function analyze(rgba, p) {
+    const g = layout(p), { nx, ny, f, ncx, ncy, L, color } = g, N = nx * ny;
+    const floor = Math.exp(-KW * p.depth);
+    const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), Y = new Float32Array(N);
+    const br = Math.pow(2, -p.brightness / 50), ct = 1 + p.contrast / 100, st = 1 + p.saturation / 100;
+    const P = 1.6, fp = Math.pow(floor, P), norm = Math.pow(1 + fp, 1 / P);
+    const curve = Float32Array.from({ length: 256 }, (_, i) => {
+      let v = Math.pow(i / 255, br); v = 0.5 + (v - 0.5) * ct;
+      return LIN[Math.round(Math.min(1, Math.max(0, v)) * 255)];
+    });
+    for (let i = 0; i < N; i++) {
+      const a = rgba[i * 4 + 3] / 255, bg = 1 - a;
+      let r = curve[rgba[i * 4]] * a + bg, gg = curve[rgba[i * 4 + 1]] * a + bg, b = curve[rgba[i * 4 + 2]] * a + bg;
+      const y = lum(r, gg, b);
+      const y2 = Math.pow(Math.pow(y, P) + fp, 1 / P) / norm;      // squeeze shadows into what the plastic can show
+      const w = Math.min(1, y / (floor * 0.5)), q = y2 / Math.max(y, 1e-4);
+      const s = color ? st * w : 0;
+      R[i] = Math.max(0, y2 + (r - y) * q * s); G[i] = Math.max(0, y2 + (gg - y) * q * s); B[i] = Math.max(0, y2 + (b - y) * q * s);
+      Y[i] = y2;
+    }
+    const thick = new Float32Array(N), view = new Uint8ClampedArray(N * 4);
+    const out = { g, thick, view, n: null };
+    if (!color) {
+      for (let i = 0; i < N; i++) {
+        const t = Math.min(g.tmax, Math.max(g.tmin, g.tmin - Math.log(Y[i]) / KW));
+        thick[i] = t;
+        const v = Math.exp(-KW * (t - g.tmin));
+        view[i * 4] = enc(v); view[i * 4 + 1] = enc(v * 0.985); view[i * 4 + 2] = enc(v * 0.95); view[i * 4 + 3] = 255;
+      }
+      return out;
+    }
+
+    // what each stack of c, m, y layers looks like with light through it (white = 1,1,1)
+    const base = p.inks.map(h => hexRgb(h).map(v => Math.max(0.03, LIN[v])));
+    const combos = [];
+    for (let c = 0; c <= L; c++) for (let m = 0; m <= L; m++) for (let y = 0; y <= L; y++) {
+      const col = [0, 1, 2].map(k => Math.pow(base[0][k], c / 4) * Math.pow(base[1][k], m / 4) * Math.pow(base[2][k], y / 4));
+      combos.push({ n: [c, m, y], col, Y: lum(...col), e: 0.0002 * (c + m + y) });
+    }
+    const cells = ncx * ncy, T = [R, G, B].map(src => {
+      const a = new Float32Array(cells);
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) a[((y / f) | 0) * ncx + ((x / f) | 0)] += src[y * nx + x];
+      for (let i = 0; i < cells; i++) a[i] /= f * f;
+      return a;
+    });
+    const orig = T.map(a => a.slice());
+    const n = [0, 1, 2].map(() => new Uint8Array(cells)), pick = new Uint16Array(cells);
+    const amt = p.blend === 'dots' ? 0.85 : p.blend === 'clumps' ? 0.6 : 0, stick = p.blend === 'clumps' ? (p.stick || 0.003) : 0, gm = v => Math.pow(v, 0.45);
+    const NC = combos.length, cg = new Float32Array(NC * 3);
+    combos.forEach((c, i) => { for (let k = 0; k < 3; k++) cg[i * 3 + k] = gm(c.col[k]); });
+    for (let y = 0; y < ncy; y++) for (let xi = 0; xi < ncx; xi++) {
+      const dir = y & 1 ? -1 : 1, x = dir > 0 ? xi : ncx - 1 - xi, i = y * ncx + x;
+      const t = [0, 1, 2].map(k => Math.min(1.15, Math.max(0, T[k][i])));
+      const ty = Math.max(1e-3, lum(...t)), g0 = gm(t[0]), g1 = gm(t[1]), g2 = gm(t[2]);
+      let best = 0, bd = 1e9;
+      // clumps: changing an ink from the cell beside or above costs a little, so dots join into printable shapes
+      const side = stick && xi ? combos[pick[i - dir]].n : null, up = stick && y ? combos[pick[i - ncx]].n : null;
+      for (let j = 0; j < NC; j++) {
+        const s = gm(Math.min(1, Math.max(floor, ty / combos[j].Y)));
+        const a = cg[j * 3] * s - g0, b = cg[j * 3 + 1] * s - g1, c = cg[j * 3 + 2] * s - g2;
+        let d = a * a + b * b + c * c + combos[j].e;
+        if (d >= bd) continue;
+        if (stick) for (let k = 0; k < 3; k++) { const v = combos[j].n[k]; if (side && side[k] !== v) d += stick; if (up && up[k] !== v) d += stick; }
+        if (d < bd) { bd = d; best = j; }
+      }
+      pick[i] = best;
+      if (amt) {
+        const cb = combos[best], s = Math.min(1, Math.max(floor, ty / cb.Y));
+        for (let k = 0; k < 3; k++) {
+          const e = (t[k] - cb.col[k] * s) * amt, a = T[k], x1 = x + dir, x0 = x - dir;
+          if (x1 >= 0 && x1 < ncx) a[i + dir] += e * 7 / 16;
+          if (y + 1 < ncy) {
+            if (x0 >= 0 && x0 < ncx) a[i + ncx - dir] += e * 3 / 16;
+            a[i + ncx] += e * 5 / 16;
+            if (x1 >= 0 && x1 < ncx) a[i + ncx + dir] += e / 16;
+          }
+        }
+      }
+    }
+    if (!amt) { // flat patches: drop single specks by taking the commonest neighbour
+      const src = pick.slice();
+      for (let y = 0; y < ncy; y++) for (let x = 0; x < ncx; x++) {
+        const cnt = new Map(); let b = src[y * ncx + x], bc = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = Math.min(ncx - 1, Math.max(0, x + dx)), yy = Math.min(ncy - 1, Math.max(0, y + dy)), v = src[yy * ncx + xx];
+          const c = (cnt.get(v) || 0) + 1; cnt.set(v, c); if (c > bc) { bc = c; b = v; }
+        }
+        pick[y * ncx + x] = b;
+      }
+    }
+    for (let i = 0; i < cells; i++) for (let k = 0; k < 3; k++) n[k][i] = combos[pick[i]].n[k];
+    out.n = n;
+
+    // brightness: white thickness makes up whatever the colour stack does not already block
+    const at = (x, y, k) => combos[pick[y * ncx + x]].col[k];
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const i = y * nx + x, u = (x + 0.5) / f - 0.5, v = (y + 0.5) / f - 0.5;
+      const x0 = Math.max(0, Math.floor(u)), y0 = Math.max(0, Math.floor(v)), x1 = Math.min(ncx - 1, x0 + 1), y1 = Math.min(ncy - 1, y0 + 1);
+      const a = Math.min(1, Math.max(0, u - x0)), b = Math.min(1, Math.max(0, v - y0));
+      const c = [0, 1, 2].map(k => (at(x0, y0, k) * (1 - a) + at(x1, y0, k) * a) * (1 - b) + (at(x0, y1, k) * (1 - a) + at(x1, y1, k) * a) * b);
+      const t = Math.min(g.tmax, Math.max(g.tmin, g.tmin - Math.log(Math.max(1e-6, Y[i] / lum(...c))) / KW));
+      thick[i] = t;
+      const s = Math.exp(-KW * (t - g.tmin));
+      for (let k = 0; k < 3; k++) view[i * 4 + k] = enc(c[k] * s);
+      view[i * 4 + 3] = 255;
+    }
+    return out;
+  }
+
+  // ---------- meshes ----------
+  class Mesh {
+    constructor(name, slot) { this.name = name; this.slot = slot; this.v = []; this.t = []; }
+    get tris() { return this.t.length / 3; }
+    vert(x, y, z) { this.v.push(x, y, z); return this.v.length / 3 - 1; }
+    quad(a, b, c, d) { this.t.push(a, b, c, a, c, d); }
+    volume() {
+      const { v, t } = this; let s = 0;
+      for (let i = 0; i < t.length; i += 3) {
+        const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3;
+        s += v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c]);
+      }
+      return s / 6;
+    }
+  }
+
+  // For each 2x2x2 neighbourhood, which of its solid cubes touch face to face. Cubes that meet only
+  // at an edge or corner get their own copy of the vertex, so the mesh stays watertight and manifold.
+  const COMP = (() => {
+    const t = new Uint8Array(256 * 8);
+    for (let m = 0; m < 256; m++) {
+      let id = 0; const seen = new Uint8Array(8);
+      for (let s = 0; s < 8; s++) if (m >> s & 1 && !seen[s]) {
+        const st = [s]; seen[s] = 1;
+        while (st.length) { const c = st.pop(); t[m * 8 + c] = id; for (const b of [1, 2, 4]) { const d = c ^ b; if (m >> d & 1 && !seen[d]) { seen[d] = 1; st.push(d); } } }
+        id++;
+      }
+    }
+    return t;
+  })();
+  const FACES = [ // neighbour offset, four corners counter-clockwise from outside
+    [[1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
+    [[0, 1, 0], [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]]], [[0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
+    [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]]];
+
+  /* Solid made of grid columns; column i is filled from level lo[i] to hi[i]. */
+  function slab(name, slot, xs, ys, zs, lo, hi) {
+    const M = new Mesh(name, slot), nx = xs.length - 1, ny = ys.length - 1, nz = zs.length - 1;
+    const ids = new Int32Array((nx + 1) * (ny + 1) * (nz + 1) * 4);
+    const occ = (x, y, z) => { if (x < 0 || y < 0 || x >= nx || y >= ny) return 0; const i = y * nx + x; return z >= lo[i] && z < hi[i] ? 1 : 0; };
+    const q = [0, 0, 0, 0];
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const i = y * nx + x;
+      for (let z = lo[i]; z < hi[i]; z++) for (const [d, cs] of FACES) {
+        if (occ(x + d[0], y + d[1], z + d[2])) continue;
+        for (let k = 0; k < 4; k++) {
+          const c = cs[k], vx = x + c[0], vy = y + c[1], vz = z + c[2]; let m = 0;
+          for (let b = 0; b < 8; b++) if (occ(vx - 1 + (b & 1), vy - 1 + (b >> 1 & 1), vz - 1 + (b >> 2))) m |= 1 << b;
+          const self = (1 - c[0]) | (1 - c[1]) << 1 | (1 - c[2]) << 2;
+          const key = ((vy * (nx + 1) + vx) * (nz + 1) + vz) * 4 + COMP[m * 8 + self];
+          if (!ids[key]) ids[key] = M.vert(xs[vx], ys[vy], zs[vz]) + 1;
+          q[k] = ids[key] - 1;
+        }
+        M.quad(q[0], q[1], q[2], q[3]);
+      }
+    }
+    return M;
+  }
+
+  function box(name, slot, W, H, z0, z1) {
+    return slab(name, slot, [0, W], [0, H], [z0, z1], [0], [1]);
+  }
+
+  /* Smooth relief from z0 up to T at each node. fullBottom repeats the grid underneath (needed to bend it). */
+  function relief(name, slot, xs, ys, T, z0, fullBottom) {
+    const M = new Mesh(name, slot), nx = xs.length, ny = ys.length;
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) M.vert(xs[x], ys[y], T[y * nx + x]);
+    for (let y = 0; y + 1 < ny; y++) for (let x = 0; x + 1 < nx; x++) {
+      const a = y * nx + x, b = a + 1, c = a + nx + 1, d = a + nx;
+      // split each square along the flatter diagonal
+      if (Math.abs(T[a] - T[c]) <= Math.abs(T[b] - T[d])) M.t.push(a, b, c, a, c, d); else M.t.push(a, b, d, b, c, d);
+    }
+    const ring = [];
+    for (let x = 0; x < nx - 1; x++) ring.push(x);
+    for (let y = 0; y < ny - 1; y++) ring.push(y * nx + nx - 1);
+    for (let x = nx - 1; x > 0; x--) ring.push((ny - 1) * nx + x);
+    for (let y = ny - 1; y > 0; y--) ring.push(y * nx);
+    let low;
+    if (fullBottom) {
+      const o = nx * ny; low = ring.map(i => i + o);
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) M.vert(xs[x], ys[y], z0);
+      for (let y = 0; y + 1 < ny; y++) for (let x = 0; x + 1 < nx; x++) { const a = o + y * nx + x; M.t.push(a, a + nx, a + nx + 1, a, a + nx + 1, a + 1); }
+    } else {
+      low = ring.map(i => M.vert(M.v[i * 3], M.v[i * 3 + 1], z0));
+      const c = M.vert((xs[0] + xs[nx - 1]) / 2, (ys[0] + ys[ny - 1]) / 2, z0);
+      low.forEach((a, i) => M.t.push(c, low[(i + 1) % low.length], a));
+    }
+    ring.forEach((a, i) => { const j = (i + 1) % ring.length; M.quad(low[i], low[j], ring[j], a); });
+    return M;
+  }
+
+  /* Node positions along one axis: frame edge, a steep step, then one node per pixel centre. */
+  function nodes(m0, len, m1, n) {
+    const px = len / n, a = [], src = []; // src -1 = frame
+    if (m0 > 0) { a.push(0, m0 - 0.05); src.push(-1, -1); } else { a.push(0); src.push(0); }
+    for (let i = 0; i < n; i++) { a.push(m0 + (i + 0.5) * px); src.push(i); }
+    if (m1 > 0) { a.push(m0 + len + 0.05, m0 + len + m1); src.push(-1, -1); } else { a.push(m0 + len); src.push(n - 1); }
+    return { a: a.map(r4), src };
+  }
+  function edges(m0, len, m1, n) {
+    const a = [], src = [];
+    if (m0 > 0) { a.push(0); src.push(-1); }
+    for (let i = 0; i < n; i++) { a.push(m0 + i * len / n); src.push(i); }
+    a.push(m0 + len);
+    if (m1 > 0) { a.push(m0 + len + m1); src.push(-1); }
+    return { a: a.map(r4), src };
+  }
+
+  function build(an, p) {
+    const { g } = an, m = p.margins, parts = [];
+    // A colour panel prints picture-side down, so left and right swap in the file.
+    const ml = g.color ? m.r : m.l, mr = g.color ? m.l : m.r, flip = g.color;
+    const X = nodes(ml, p.w, mr, g.nx), Yn = nodes(m.b, p.h, m.t, g.ny), nx = X.a.length;
+    const T = new Float64Array(nx * Yn.a.length);
+    Yn.src.forEach((sy, y) => X.src.forEach((sx, x) => {
+      T[y * nx + x] = sx < 0 || sy < 0 ? g.frame : r4(an.thick[(g.ny - 1 - sy) * g.nx + (flip ? g.nx - 1 - sx : sx)]);
+    }));
+    if (g.color) {
+      parts.push(box('White front', 4, g.W, g.H, 0, SKIN));
+      const ex = edges(ml, p.w, mr, g.ncx), ey = edges(m.b, p.h, m.t, g.ncy), cx = ex.src.length, L = g.L;
+      const zero = new Uint8Array(cx * ey.src.length), full = zero.map(() => L);
+      ['Cyan', 'Magenta', 'Yellow'].forEach((nm, k) => {
+        const h = new Uint8Array(zero.length), z0 = SKIN + k * L * LH;
+        ey.src.forEach((sy, y) => ex.src.forEach((sx, x) => { if (sx >= 0 && sy >= 0) h[y * cx + x] = an.n[k][(g.ncy - 1 - sy) * g.ncx + g.ncx - 1 - sx]; }));
+        const zs = Array.from({ length: L + 1 }, (_, i) => r4(z0 + i * LH));
+        const ink = slab(nm, k + 1, ex.a, ey.a, zs, zero, h), fill = slab('White under ' + nm.toLowerCase(), 4, ex.a, ey.a, zs, h, full);
+        if (ink.tris) parts.push(ink);
+        if (fill.tris) parts.push(fill);
+      });
+      parts.push(relief('White picture', 4, X.a, Yn.a, T, r4(SKIN + 3 * L * LH), false));
+      return { parts, size: [g.W, g.H, Math.max(g.tmax, g.frame)], upright: false };
+    }
+    const curved = p.shape === 'curved', upright = curved || p.stand === 'upright';
+    const M = relief('White picture', 4, X.a, Yn.a, T, 0, curved);
+    parts.push(M);
+    let size = [g.W, g.H, Math.max(g.tmax, g.frame)];
+    if (upright) {
+      const v = M.v, a = curved ? p.angle * Math.PI / 180 : 0, R = curved ? g.W / a : 0;
+      let mn = [1e9, 1e9], mx = [-1e9, -1e9];
+      for (let i = 0; i < v.length; i += 3) {
+        const x = v[i], y = v[i + 1], z = v[i + 2]; let X2 = x, Y2 = -z;
+        if (curved) { const th = (x / g.W - 0.5) * a; X2 = (R + z) * Math.sin(th); Y2 = -(R + z) * Math.cos(th); }
+        v[i] = X2; v[i + 1] = Y2; v[i + 2] = y;
+        mn = [Math.min(mn[0], X2), Math.min(mn[1], Y2)]; mx = [Math.max(mx[0], X2), Math.max(mx[1], Y2)];
+      }
+      for (let i = 0; i < v.length; i += 3) { v[i] -= mn[0]; v[i + 1] -= mn[1]; }
+      size = [mx[0] - mn[0], mx[1] - mn[1], g.H];
+    }
+    return { parts, size, upright };
+  }
+
+  /* Problems that would stop or spoil a print, checked before anything is built. */
+  function problems(p) {
+    const g = layout(p), out = [];
+    if (g.color) {
+      if (Math.max(g.W, g.H) > 240 || Math.min(g.W, g.H) > 200) out.push('Too big: a color panel has to leave room for the prime tower. Keep one side under 200 mm and the other under 240 mm.');
+    } else if (p.shape === 'curved') {
+      const a = p.angle * Math.PI / 180, R = g.W / a, w = a >= Math.PI ? 2 * (R + g.tmax) : 2 * (R + g.tmax) * Math.sin(a / 2);
+      if (w > 240 || g.H > 240) out.push('Too big for the 256 mm bed. Make it smaller or bend it further.');
+      if (R < 15) out.push('The bend is too tight at this size. Lower the curve angle or make the photo wider.');
+    } else if (Math.max(g.W, g.H) > 240) out.push('Too big for the 256 mm bed. Keep both sides under 240 mm.');
+    return out;
+  }
+
+  // ---------- 3MF ----------
+  const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+  function projectSettings(S, p, b, pos) {
+    const c = JSON.parse(JSON.stringify(S.base)), color = p.mode === 'color';
+    for (const k in S.filament) c[k] = [0, 1, 2, 3].map(() => S.filament[k][0]);
+    Object.assign(c, {
+      print_settings_id: color ? '0.10mm Color Lithophane' : '0.10mm Lithophane', from: 'project', name: 'project_settings', version: '2.3.0.0',
+      filament_settings_id: [0, 1, 2, 3].map(() => 'Flashforge PLA Basic @FF C5'), filament_type: ['PLA', 'PLA', 'PLA', 'PLA'],
+      filament_colour: [...p.inks, '#FFFFFF'],
+      flush_volumes_matrix: Array(16).fill('0'), flush_volumes_vector: Array(8).fill('140'),
+      layer_height: '0.1', initial_layer_print_height: '0.2',
+      wall_loops: b.upright ? '10' : '1', sparse_infill_density: '100%', sparse_infill_pattern: 'rectilinear',
+      top_surface_pattern: 'monotonic', bottom_surface_pattern: 'monotonic', ironing_type: 'no ironing', small_perimeter_speed: color ? '100' : c.small_perimeter_speed,
+      enable_support: '0', enable_prime_tower: color ? '1' : '0', brim_type: b.upright ? 'outer_only' : 'no_brim', brim_width: b.upright ? '6' : '0',
+      wipe_tower_x: [String(pos.tower[0])], wipe_tower_y: [String(pos.tower[1])],
+    });
+    return JSON.stringify(c, null, 1);
+  }
+
+  function place(b, color) {
+    const [w, h] = b.size; let x = BED / 2 - w / 2, y = BED / 2 - h / 2; const T = 42; // tower + brim + clearance
+    let tower = [15, 110];
+    if (color) {
+      if (w <= 200) { x = Math.max(x, T + 4); tower = [12, r4(BED / 2 - 12)]; }
+      else { y = Math.max(y, T + 4); tower = [r4(BED / 2 - 12), 12]; }
+    }
+    return { x: r4(x), y: r4(y), tower };
+  }
+
+  function make3MF(b, p, S, progress) {
+    const name = esc(p.name || 'Lithophane'), pos = place(b, p.mode === 'color'), chunks = [];
+    const zip = new fflate.Zip((e, d) => { if (e) throw e; chunks.push(d); });
+    const te = new TextEncoder();
+    const add = (path, text) => { const f = new fflate.ZipDeflate(path, { level: 6 }); zip.add(f); f.push(te.encode(text), true); };
+    add('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>');
+    add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
+    const model = new fflate.ZipDeflate('3D/3dmodel.model', { level: 6 }); zip.add(model);
+    let buf = [], len = 0; const put = s => { buf.push(s); len += s.length; if (len > 262144) { model.push(te.encode(buf.join('')), false); buf = []; len = 0; } };
+    put('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<metadata name="Application">BambuStudio-2.3.0</metadata>\n<metadata name="Title">' + name + '</metadata>\n<resources>\n');
+    const total = b.parts.reduce((s, m) => s + m.tris, 0); let done = 0;
+    b.parts.forEach((m, i) => {
+      put(`<object id="${i + 1}" type="model" name="${esc(m.name)}"><mesh><vertices>\n`);
+      for (let k = 0; k < m.v.length; k += 3) put(`<vertex x="${r4(m.v[k])}" y="${r4(m.v[k + 1])}" z="${r4(m.v[k + 2])}"/>`);
+      put('</vertices><triangles>\n');
+      for (let k = 0; k < m.t.length; k += 3) { put(`<triangle v1="${m.t[k]}" v2="${m.t[k + 1]}" v3="${m.t[k + 2]}"/>`); if (!(++done & 65535) && progress) progress(done / total); }
+      put('</triangles></mesh></object>\n');
+    });
+    const id = b.parts.length + 1;
+    put(`<object id="${id}" type="model" name="${name}"><components>${b.parts.map((_, i) => `<component objectid="${i + 1}"/>`).join('')}</components></object>\n</resources>\n<build><item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${pos.x} ${pos.y} 0" printable="1"/></build>\n</model>`);
+    model.push(te.encode(buf.join('')), true);
+    add('Metadata/model_settings.config', `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="${id}">\n    <metadata key="name" value="${name}"/>\n    <metadata key="extruder" value="4"/>\n` +
+      b.parts.map((m, i) => `    <part id="${i + 1}" subtype="normal_part">\n      <metadata key="name" value="${esc(m.name)}"/>\n      <metadata key="extruder" value="${m.slot}"/>\n    </part>\n`).join('') +
+      `  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n    <model_instance>\n      <metadata key="object_id" value="${id}"/>\n      <metadata key="instance_id" value="0"/>\n    </model_instance>\n  </plate>\n</config>\n`);
+    add('Metadata/project_settings.config', projectSettings(S, p, b, pos));
+    zip.end();
+    return chunks;
+  }
+
+  /* Plastic used, from the thickness map (no mesh needed). */
+  function stats(an, p) {
+    const { g } = an, pxA = (p.w / g.nx) * (p.h / g.ny); let vol = 0;
+    for (const t of an.thick) vol += t * pxA;
+    vol += (g.W * g.H - p.w * p.h) * g.frame;
+    let ink = [0, 0, 0];
+    if (an.n) ink = an.n.map(a => { let s = 0; for (const v of a) s += v; return s * LH * (p.w / g.ncx) * (p.h / g.ncy); });
+    let edge = 0; // metres of outline around the ink patches, all layers together: small patches are slow to print
+    if (an.n) for (const a of an.n) for (let y = 0; y < g.ncy; y++) for (let x = 0; x < g.ncx; x++) {
+      const i = y * g.ncx + x; if (x) edge += Math.abs(a[i] - a[i - 1]); if (y) edge += Math.abs(a[i] - a[i - g.ncx]);
+    }
+    edge *= p.cell / 1000;
+    const top = Math.max(g.tmax, g.frame), upright = !g.color && (p.shape === 'curved' || p.stand === 'upright');
+    return { grams: vol * 0.00124, ink: ink.map(v => v * 0.00124), layers: Math.round(((upright ? g.H : top) - 0.2) / LH) + 1, size: [g.W, g.H, top], tmin: g.tmin, tmax: g.tmax, colorLayers: 3 * g.L, edge, upright };
+  }
+
+  const api = { layout, analyze, build, make3MF, problems, stats, Mesh };
+  if (NODE) module.exports = api; else root.Litho = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script id="s-work">/* Shared by the worker and the no-worker fallback. */
+function lithoWork(d, post) {
+  const an = Litho.analyze(d.rgba, d.p), stats = Litho.stats(an, d.p);
+  if (d.job === 'view') { post({ id: d.id, view: an.view, thick: an.thick, nx: an.g.nx, ny: an.g.ny, stats }); return; }
+  const b = Litho.build(an, d.p);
+  const chunks = Litho.make3MF(b, d.p, d.settings, v => post({ id: d.id, progress: v }));
+  post({ id: d.id, file: new Blob(chunks, { type: 'model/3mf' }), stats });
+}
+</script>
+<script id="s-settings" type="application/json">{"base":{"accel_to_decel_enable":"0","adaptive_bed_mesh_margin":"0","auxiliary_fan":"1","bbl_use_printhost":"0","bed_custom_model":"","bed_custom_texture":"","bed_exclude_area":["0x0"],"bed_mesh_max":"99999,99999","bed_mesh_min":"-99999,-99999","bed_mesh_probe_distance":"50,50","before_layer_change_gcode":";BEFORE_LAYER_CHANGE\n;[layer_z]","best_object_pos":"0.5,0.5","bottom_shell_layers":"3","bottom_shell_thickness":"0","bottom_surface_pattern":"monotonic","bridge_flow":"1","bridge_no_support":"0","bridge_speed":"35","brim_object_gap":"0.1","brim_type":"no_brim","brim_width":"5","change_extrusion_role_gcode":"","change_filament_gcode":"","cooling_tube_length":"0","cooling_tube_retraction":"0","default_acceleration":"10000","default_bed_type":"","default_filament_profile":["Generic PLA @Flashforge"],"default_print_profile":"0.20mm Standard @FF C5","deretraction_speed":["30","30","30","30"],"detect_overhang_wall":"1","detect_thin_wall":"0","disable_m73":"1","draft_shield":"disabled","elefant_foot_compensation":"0.1","emit_machine_limits_to_gcode":"1","enable_arc_fitting":"1","enable_extra_bridge_layer":"external_bridge_only","enable_filament_ramming":"0","enable_long_retraction_when_cut":"0","enable_prime_tower":"1","enable_support":"0","exclude_object":"0","exclude_object_tolerance":"0.2","extra_loading_move":"0","extruder_clearance_height_to_lid":"360","extruder_clearance_height_to_rod":"60","extruder_clearance_radius":"92","extruder_colour":["#FCE94F","#FCE94F","#FCE94F","#FCE94F"],"extruder_offset":["0x0","0x0","0x0","0x0"],"fan_kickstart":"0","fan_speedup_overhangs":"1","fan_speedup_time":"0","file_start_gcode":"; estimated printing time (normal mode) = {print_time_day}d {print_time_hour}h {print_time_minute}m {print_time_sec}s","filename_format":"{input_filename_base}_{filament_type[initial_tool]}_{print_time}.gcode","filter_out_gap_fill":"0.1","gap_fill_target":"topbottom","gap_infill_speed":"200","gcode_flavor":"klipper","gcode_label_objects":"0","head_wrap_detect_zone":[],"high_current_on_filament_swap":"0","host_type":"octoprint","infill_combination":"0","infill_direction":"45","infill_wall_overlap":"15%","initial_layer_acceleration":"500","initial_layer_infill_speed":"80","initial_layer_line_width":"0.50","initial_layer_print_height":"0.25","initial_layer_speed":"50","inner_wall_acceleration":"10000","inner_wall_line_width":"0.45","inner_wall_speed":"300","interface_shells":"0","internal_bridge_speed":"50","internal_solid_infill_acceleration":"7000","internal_solid_infill_line_width":"0.42","internal_solid_infill_pattern":"rectilinear","internal_solid_infill_speed":"250","ironing_flow":"15%","ironing_spacing":"0.1","ironing_speed":"15","ironing_type":"no ironing","layer_change_gcode":";AFTER_LAYER_CHANGE\n;[layer_z]","layer_height":"0.12","line_width":"0.42","long_retractions_when_cut":["0","0","0","0"],"machine_end_gcode":";end_gcode\nG1 X150 Y150 E-1.2 F12000","machine_load_filament_time":"0","machine_max_acceleration_e":["5000","5000","5000","5000","5000","5000","5000","5000"],"machine_max_acceleration_extruding":["30000","20000","30000","20000","30000","20000","30000","20000"],"machine_max_acceleration_retracting":["5000","5000","5000","5000","5000","5000","5000","5000"],"machine_max_acceleration_travel":["20000","20000","20000","20000","20000","20000","20000","20000"],"machine_max_acceleration_x":["30000","20000","30000","20000","30000","20000","30000","20000"],"machine_max_acceleration_y":["30000","20000","30000","20000","30000","20000","30000","20000"],"machine_max_acceleration_z":["300","500","300","500","300","500","300","500"],"machine_max_jerk_e":["2.5","2.5","2.5","2.5","2.5","2.5","2.5","2.5"],"machine_max_jerk_x":["9","9","9","9","9","9","9","9"],"machine_max_jerk_y":["9","9","9","9","9","9","9","9"],"machine_max_jerk_z":["3","3","3","3","3","3","3","3"],"machine_max_junction_deviation":["0","0","0","0","0","0","0","0"],"machine_max_speed_e":["30","30","30","30","30","30","30","30"],"machine_max_speed_x":["600","600","600","600","600","600","600","600"],"machine_max_speed_y":["600","600","600","600","600","600","600","600"],"machine_max_speed_z":["20","20","20","20","20","20","20","20"],"machine_min_extruding_rate":["0","0"],"machine_min_travel_rate":["0","0"],"machine_pause_gcode":"M25","machine_start_gcode":";start_gcode\nM140 S[bed_temperature_initial_layer_single]\nM106 P101 S0 ; L+R_PLA_Turbo_Fan_0-255\nM106 P2 S0 ; Center_Fresch_Air_Input_Fan_for_PLA30%_(80_0-255) \nM191 S0 ; Chamber temp. max65C\nM106 S0 ; Model_Fan_(Heat_Break_Cooler_80-255)100%=255\nM106 P3 S0 ; Filter_Unit_Fan_0-255(ABS=255)\nM104 S[nozzle_temperature_initial_layer]\nG90\nM83\nG1 Z5 F2400\nT[initial_extruder]\nM109 S[nozzle_temperature_initial_layer] T[initial_extruder]\nG1 X256 Y0 Z0.2 F6000\nG1 E5 F{filament_max_volumetric_speed[initial_no_support_extruder]/2.4053*60}\nG1 X216 E10 F{filament_max_volumetric_speed[initial_no_support_extruder]/2.4053*60}\n;start_gcode end","machine_tool_change_time":"7","machine_unload_filament_time":"0","manual_filament_change":"0","max_layer_height":["0.28","0.28","0.28","0.28"],"max_resonance_avoidance_speed":"120","max_travel_detour_distance":"300","min_layer_height":["0.08","0.08","0.08","0.08"],"min_resonance_avoidance_speed":"70","minimum_sparse_infill_area":"15","nozzle_diameter":["0.4","0.4","0.4","0.4"],"nozzle_height":"4","nozzle_hrc":"0","nozzle_type":["hardened_steel","hardened_steel","hardened_steel","hardened_steel"],"nozzle_volume":["0","0","0","0"],"only_one_wall_top":"1","ooze_prevention":"1","outer_wall_acceleration":"5000","outer_wall_line_width":"0.42","outer_wall_speed":"200","overhang_1_4_speed":"50","overhang_2_4_speed":"40","overhang_3_4_speed":"20","overhang_4_4_speed":"10","parking_pos_retraction":"0","pellet_modded_printer":"0","post_process":"","preferred_orientation":"0","preheat_time":"20","prime_tower_brim_width":"5","prime_tower_width":"25","prime_volume":"30","print_sequence":"by layer","print_settings_id":"0.12mm Standard @FF C5","printable_area":["0x0","256x0","256x256","0x256"],"printable_height":"256","printer_model":"Flashforge Creator 5","printer_notes":"","printer_settings_id":"Flashforge Creator 5 0.4 nozzle","printer_structure":"corexy","printer_technology":"FFF","printer_variant":"0.4","printhost_authorization_type":"key","printhost_ssl_ignore_revoke":"0","printing_by_object_gcode":"","purge_in_prime_tower":"0","raft_layers":"0","reduce_crossing_wall":"0","reduce_infill_retraction":"1","resolution":"0.012","resonance_avoidance":"0","retract_before_wipe":["100%","100%","100%","100%"],"retract_length_toolchange":["3","3","3","3"],"retract_lift_above":["0","0","0","0"],"retract_lift_below":["0","0","0","0"],"retract_lift_enforce":["All Surfaces","All Surfaces","All Surfaces","All Surfaces"],"retract_restart_extra":["0","0","0","0"],"retract_restart_extra_toolchange":["-0.8","-0.8","-0.8","-0.8"],"retract_when_changing_layer":["1","1","1","1"],"retraction_distances_when_cut":["18","18","18","18"],"retraction_length":["0.8","0.8","0.8","0.8"],"retraction_minimum_travel":["2","2","2","2"],"retraction_speed":["30","30","30","30"],"scan_first_layer":"0","seam_gap":"15%","seam_position":"aligned","seam_slope_conditional":"1","seam_slope_inner_walls":"1","single_extruder_multi_material":"0","skirt_distance":"2","skirt_height":"1","skirt_loops":"0","slow_down_layers":"1","small_perimeter_speed":"35","sparse_infill_density":"15%","sparse_infill_line_width":"0.45","sparse_infill_pattern":"grid","sparse_infill_speed":"270","spiral_mode":"0","standby_temperature_delta":"-80","support_air_filtration":"0","support_base_pattern":"rectilinear","support_base_pattern_spacing":"2.5","support_bottom_z_distance":"0.2","support_chamber_temp_control":"0","support_filament":"0","support_interface_bottom_layers":"0","support_interface_filament":"0","support_interface_loop_pattern":"0","support_interface_pattern":"auto","support_interface_spacing":"0.2","support_interface_speed":"80","support_interface_top_layers":"2","support_line_width":"0.42","support_multi_bed_types":"1","support_object_xy_distance":"0.3","support_on_build_plate_only":"0","support_speed":"150","support_style":"default","support_threshold_angle":"30","support_top_z_distance":"0.2","support_type":"tree(auto)","template_custom_gcode":"","thumbnails":"140x110/PNG","thumbnails_format":"PNG","time_cost":"0","time_lapse_gcode":"","top_shell_layers":"5","top_shell_thickness":"1","top_surface_acceleration":"2000","top_surface_line_width":"0.42","top_surface_pattern":"monotonicline","top_surface_speed":"200","travel_acceleration":"10000","travel_slope":["3","3","3","3"],"travel_speed":"500","tree_support_branch_angle":"45","tree_support_wall_count":"0","upward_compatible_machine":[],"use_3mf":"1","use_firmware_retraction":"0","use_relative_e_distances":"1","wall_generator":"classic","wall_infill_order":"inner wall/outer wall/infill","wall_loops":"2","wipe":["1","1","1","1"],"wipe_distance":["2","2","2","2"],"wipe_speed":"200","wipe_tower_cone_angle":"12","wipe_tower_extra_flow":"105%","wipe_tower_extra_rib_length":"10","wipe_tower_extra_spacing":"110%","wipe_tower_no_sparse_layers":"0","wipe_tower_wall_type":"cone","xy_contour_compensation":"0","xy_hole_compensation":"0","z_hop":["0.4","0.4","0.4","0.4"],"z_hop_types":["Auto Lift","Auto Lift","Auto Lift","Auto Lift"],"z_offset":"0"},"filament":{"additional_cooling_fan_speed":["40"],"bed_type":["Textured PEI Plate"],"close_fan_the_first_x_layers":["1"],"complete_print_exhaust_fan_speed":["40"],"cool_plate_temp":["40"],"cool_plate_temp_initial_layer":["40"],"during_print_exhaust_fan_speed":["40"],"enable_pressure_advance":["1"],"eng_plate_temp":["65"],"eng_plate_temp_initial_layer":["65"],"fan_cooling_layer_time":["100"],"fan_max_speed":["70"],"fan_min_speed":["70"],"filament_cooling_final_speed":["35"],"filament_cooling_initial_speed":["10"],"filament_cooling_moves":["2"],"filament_cost":["20"],"filament_density":["1.24"],"filament_deretraction_speed":["nil"],"filament_diameter":["1.75"],"filament_end_gcode":["; filament end gcode \n"],"filament_extruder_variant":["Direct Drive Standard"],"filament_flow_ratio":["1"],"filament_ids":["OFJ3F2jm"],"filament_loading_speed":["10"],"filament_loading_speed_start":["30"],"filament_max_volumetric_speed":["18"],"filament_minimal_purge_on_wipe_tower":["0.5"],"filament_multitool_ramming_flow":["21"],"filament_multitool_ramming_volume":["5"],"filament_retract_before_wipe":["nil"],"filament_retract_restart_extra":["nil"],"filament_retract_when_changing_layer":["nil"],"filament_retraction_length":["nil"],"filament_retraction_minimum_travel":["nil"],"filament_retraction_speed":["nil"],"filament_settings_id":["Flashforge PLA Basic @FF C5"],"filament_soluble":["0"],"filament_stamping_distance":["30"],"filament_stamping_loading_speed":["30"],"filament_start_gcode":["; filament start gcode"],"filament_type":["PLA"],"filament_unloading_speed":["30"],"filament_unloading_speed_start":["30"],"filament_vendor":["Flashforge"],"filament_wipe":["nil"],"filament_wipe_distance":["nil"],"filament_z_hop":["nil"],"filament_z_hop_types":["nil"],"full_fan_speed_layer":["0"],"hot_plate_temp":["65"],"hot_plate_temp_initial_layer":["65"],"nozzle_temperature":["210"],"nozzle_temperature_initial_layer":["205"],"nozzle_temperature_range_high":["210"],"nozzle_temperature_range_low":["190"],"overhang_fan_speed":["100"],"overhang_fan_threshold":["50%"],"pressure_advance":["0.025"],"reduce_fan_stop_start_freq":["1"],"slow_down_for_layer_cooling":["1"],"slow_down_layer_time":["8"],"slow_down_min_speed":["20"],"supertack_plate_temp":["40"],"supertack_plate_temp_initial_layer":["40"],"temperature_vitrification":["60"],"textured_plate_temp":["65"],"textured_plate_temp_initial_layer":["65"]}}</script>
+<script>{
+const $ = id => document.getElementById(id);
+const SETTINGS = JSON.parse($('s-settings').textContent);
+const DEF = { mode: 'color', size: 'box', w: 100, h: 140, frame: 3, shape: 'lying', angle: 120, brightness: 0, contrast: 0, saturation: 15, levels: 4, blend: 'clumps', cell: 0.8, depth: { color: 2.2, white: 2.2 }, inks: ['#0086D6', '#EC008C', '#F4EE2A'], name: 'Lithophane' };
+const SIZES = { box: [100, 140], test: [50, 70], '4x6': [101.6, 152.4], '5x7': [127, 177.8], square: [100, 100] };
+let S = structuredClone(DEF);
+try { const o = JSON.parse(localStorage.getItem('litho') || '{}'); for (const k in DEF) if (typeof o[k] === typeof DEF[k]) S[k] = o[k]; } catch {}
+const keep = () => { try { localStorage.setItem('litho', JSON.stringify(S)); } catch {} };
+
+// ---- photo and where it sits
+let photo = null, isSample = true, view = 'on', last = null;
+const pos = { x: 0, y: 0, zoom: 1, rot: 0 };   // x, y: shift as a share of the picture size
+
+function samplePhoto() {
+  const c = document.createElement('canvas'), W = c.width = 1000, H = c.height = 1400, g = c.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 0, 1000);
+  [[0, '#24408e'], [.35, '#8a5fb0'], [.62, '#f0758a'], [.85, '#ffb45e'], [1, '#ffe9a0']].forEach(([o, k]) => sky.addColorStop(o, k));
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  const sun = g.createRadialGradient(700, 880, 40, 700, 880, 380); sun.addColorStop(0, '#fffbe0'); sun.addColorStop(.22, '#fff0b0'); sun.addColorStop(1, '#ffd08000'); g.fillStyle = sun; g.fillRect(0, 400, W, 700);
+  const mesa = (y, k, pts) => { g.fillStyle = k; g.beginPath(); g.moveTo(0, H); pts.forEach(([a, b]) => g.lineTo(a, y + b)); g.lineTo(W, H); g.fill(); };
+  mesa(960, '#b05a86', [[0, 10], [90, 0], [110, -90], [330, -95], [360, 0], [600, 20], [640, -40], [760, -44], [790, 10], [1000, 0]]);
+  mesa(1060, '#8a3a55', [[0, -60], [160, -40], [330, 10], [560, 0], [600, -100], [880, -104], [920, 0], [1000, -10]]);
+  mesa(1160, '#4c2340', [[0, 0], [250, -40], [520, 10], [800, -30], [1000, 20]]);
+  const cactus = (x, y, s) => { g.strokeStyle = '#1d3a35'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 34 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 260 * s); g.moveTo(x, y - 90 * s); g.lineTo(x - 75 * s, y - 90 * s); g.lineTo(x - 75 * s, y - 180 * s); g.moveTo(x, y - 120 * s); g.lineTo(x + 70 * s, y - 120 * s); g.lineTo(x + 70 * s, y - 215 * s); g.stroke(); };
+  cactus(190, 1360, 1.25); cactus(840, 1300, .7);
+  const balloon = (x, y, r, a, b) => {
+    g.save(); g.translate(x, y); const shape = new Path2D(`M0 ${r * 1.45}C${-r * .5} ${r * 1.1} ${-r} ${r * .6} ${-r} 0A${r} ${r} 0 0 1 ${r} 0C${r} ${r * .6} ${r * .5} ${r * 1.1} 0 ${r * 1.45}Z`);
+    g.save(); g.clip(shape); for (let i = 0; i < 7; i++) { g.fillStyle = i % 2 ? a : b; g.beginPath(); const e = r * (1 - i / 3.5); if (e > 0) g.ellipse(0, 0, e, r * 1.6, 0, 0, 7); g.fill(); }
+    const sh = g.createLinearGradient(-r, 0, r, 0); sh.addColorStop(0, '#0006'); sh.addColorStop(.6, '#fff0'); sh.addColorStop(1, '#fff5'); g.fillStyle = sh; g.fillRect(-r, -r, 2 * r, 3 * r); g.restore();
+    g.fillStyle = '#5a3320'; g.fillRect(-r * .18, r * 1.62, r * .36, r * .26); g.strokeStyle = '#5a3320'; g.lineWidth = r * .03; g.beginPath(); g.moveTo(-r * .16, r * 1.35); g.lineTo(-r * .16, r * 1.65); g.moveTo(r * .16, r * 1.35); g.lineTo(r * .16, r * 1.65); g.stroke(); g.restore();
+  };
+  balloon(380, 400, 220, '#e8283c', '#ffd23a'); balloon(790, 270, 105, '#0a93c8', '#f7f3e6'); balloon(830, 640, 62, '#2f9e58', '#ffe06a');
+  return c;
+}
+
+async function loadPhoto(file) {
+  if (!file) return;
+  say('Opening the photo…');
+  try {
+    const b = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const s = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(b.width * s)); c.height = Math.max(1, Math.round(b.height * s));
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); b.close();
+    photo = c; isSample = false; Object.assign(pos, { x: 0, y: 0, zoom: 1, rot: 0 }); $('zoom').value = 1;
+    const n = (file.name || '').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim();
+    if (n && !/^(image|img|pxl|dsc)?[\d_ -]*$/i.test(n)) { S.name = n.slice(0, 50); $('name').value = S.name; keep(); }
+    $('hint').textContent = 'Drag to move the photo. Scroll or pinch to zoom.'; say(''); refresh();
+  } catch { say('That file would not open as a picture. Try a JPG or PNG. HEIC photos need converting first.', true); }
+}
+
+function params() {
+  const box = S.size === 'box', f = S.frame, m = box ? { l: 3.9, r: 3.9, t: 4, b: 7.8 } : { l: f, r: f, t: f, b: f };
+  const white = S.mode === 'white', depth = S.depth[S.mode];
+  const p = { mode: S.mode, shape: white && S.shape === 'curved' ? 'curved' : 'flat', stand: S.shape === 'upright' ? 'upright' : 'lying', angle: S.angle, w: S.w, h: S.h, margins: m,
+    levels: S.levels, cell: S.cell, blend: S.blend, depth, brightness: S.brightness, contrast: S.contrast, saturation: S.saturation, inks: S.inks, name: S.name.trim() || 'Lithophane' };
+  p.frameT = box ? 4 : f ? Litho.layout({ ...p, frameT: 0 }).tmax : 0;
+  return p;
+}
+
+function crop(nx, ny) {
+  const c = document.createElement('canvas'); c.width = nx; c.height = ny;
+  // shrink in halves first so fine detail averages instead of sparkling
+  const turned = pos.rot % 2, pw = turned ? photo.height : photo.width, ph = turned ? photo.width : photo.height;
+  const s = Math.max(nx / pw, ny / ph) * pos.zoom;
+  pos.x = clamp(pos.x, (pw * s / nx - 1) / 2); pos.y = clamp(pos.y, (ph * s / ny - 1) / 2);
+  let src = photo, k = 1;
+  while (s * k < 0.5) { const h = document.createElement('canvas'); h.width = Math.ceil(src.width / 2); h.height = Math.ceil(src.height / 2); h.getContext('2d').drawImage(src, 0, 0, h.width, h.height); src = h; k = photo.width / h.width; }
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  g.translate(nx / 2 + pos.x * nx, ny / 2 + pos.y * ny); g.rotate(pos.rot * Math.PI / 2); g.scale(s, s);
+  g.drawImage(src, -photo.width / 2, -photo.height / 2, photo.width, photo.height);
+  return c;
+}
+const clamp = (v, m) => Math.min(Math.max(0, m), Math.max(-Math.max(0, m), v));
+
+// ---- worker
+let worker = null, seq = 0; const waiting = new Map();
+const got = d => { const w = waiting.get(d.id); if (!w) return; if ('progress' in d) w.progress?.(d.progress); else { waiting.delete(d.id); d.error ? w.no(new Error(d.error)) : w.yes(d); } };
+try {
+  const src = ['s-fflate', 's-core', 's-work'].map(i => $(i).textContent).join('\n;\n') + '\n;onmessage=e=>{try{lithoWork(e.data,m=>postMessage(m))}catch(x){postMessage({id:e.data.id,error:String(x&&x.message||x)})}};';
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  worker.onmessage = e => got(e.data);
+  worker.onerror = () => { worker = null; for (const w of waiting.values()) run(w.msg); };
+} catch { worker = null; }
+function run(msg) { if (worker) worker.postMessage(msg); else setTimeout(() => { try { lithoWork(msg, got); } catch (x) { got({ id: msg.id, error: String(x) }); } }, 20); }
+function ask(job, progress) {
+  const p = params(), g = Litho.layout(p), c = crop(g.nx, g.ny);
+  const msg = { id: ++seq, job, p, rgba: c.getContext('2d').getImageData(0, 0, g.nx, g.ny).data };
+  if (job === 'make') msg.settings = SETTINGS;
+  return new Promise((yes, no) => { waiting.set(msg.id, { yes, no, progress, msg }); run(msg); }).then(r => ({ ...r, p, g, crop: c }));
+}
+
+// ---- preview
+let busy = false, again = false, making = false;
+async function refresh() {
+  if (busy) { again = true; return; }
+  const bad = Litho.problems(params());
+  busy = true;
+  try { last = await ask('view'); draw(); figures(); if (bad.length) say(bad.join(' '), true); else if ($('msg').classList.contains('bad')) say(''); }
+  catch (e) { say('The preview failed: ' + e.message, true); }
+  $('make').disabled = making || !!bad.length;
+  busy = false; if (again) { again = false; refresh(); }
+}
+
+function draw() {
+  if (!last) return;
+  const { g, p, nx, ny } = last, img = document.createElement('canvas'); img.width = nx; img.height = ny;
+  const ig = img.getContext('2d'); let glow = [0, 0, 0];
+  if (view === 'photo') ig.drawImage(last.crop, 0, 0);
+  else {
+    const d = new ImageData(nx, ny), o = d.data, v = last.view, t = last.thick;
+    if (view === 'on') { o.set(v); for (let i = 0; i < v.length; i += 4 * 97) for (let k = 0; k < 3; k++) glow[k] += v[i + k]; const n = Math.ceil(v.length / 388); glow = glow.map(a => a / n | 0); }
+    else for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const i = y * nx + x; let a;
+      if (g.color) a = [0, 1, 2].map(k => 168 + (v[i * 4 + k] - (v[i * 4] + v[i * 4 + 1] + v[i * 4 + 2]) / 3) * .22);
+      else { const s = (t[y * nx + Math.min(nx - 1, x + 1)] - t[y * nx + Math.max(0, x - 1)]) + (t[Math.min(ny - 1, y + 1) * nx + x] - t[Math.max(0, y - 1) * nx + x]); const q = 160 + Math.max(-70, Math.min(70, s * 70)); a = [q, q, q]; }
+      o[i * 4] = a[0]; o[i * 4 + 1] = a[1]; o[i * 4 + 2] = a[2]; o[i * 4 + 3] = 255;
+    }
+    ig.putImageData(d, 0, 0);
+  }
+  const room = $('room').getBoundingClientRect(), s = Math.min((room.width - 40) / g.W, (room.height - 40) / g.H), dpr = Math.min(2, devicePixelRatio || 1);
+  if (!(s > 0)) return;
+  const c = $('panel'), W = Math.round(g.W * s), H = Math.round(g.H * s); c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
+  const q = c.getContext('2d'); q.scale(s * dpr, s * dpr); q.imageSmoothingQuality = 'high';
+  const f = Math.round(255 * Math.pow(Math.exp(-1.05 * (g.frame - g.tmin)), 1 / 2.2));
+  q.fillStyle = view === 'on' ? `rgb(${f},${f},${Math.round(f * .97)})` : '#a8a8a8'; q.fillRect(0, 0, g.W, g.H);
+  q.drawImage(img, p.margins.l, p.margins.t, p.w, p.h);
+  c.style.boxShadow = view === 'on' ? `0 0 90px 12px rgba(${glow},.42), 0 0 24px rgba(${glow},.5)` : '0 12px 40px #000a';
+}
+
+function figures() {
+  const s = last.stats, cm3 = s.grams / 1.24;
+  // fitted to sliced test panels: minutes per cm3, plus minutes per metre of ink outline, plus a guessed minute per swap
+  const min = cm3 * (s.upright ? 5.5 : last.g.color ? 2.7 : 3) + s.edge * 3 + (s.colorLayers || 0), q = Math.max(1, Math.round(min / 15));
+  const time = q < 4 ? q * 15 + ' min' : (q >> 2) + (['', '¼', '½', '¾'][q & 3]) + ' h';
+  const n = v => +v.toFixed(1), rows = [['Panel, mm', `${n(s.size[0])} × ${n(s.size[1])}`], ['Thick, mm', `${n(s.tmin)}–${n(s.size[2])}`], ['Plastic', Math.round(s.grams) + ' g'], ['Rough time', time]];
+  $('stats').innerHTML = rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+}
+function say(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+
+// ---- controls
+function seg(id, get, set) { $(id).onclick = e => { const b = e.target.closest('button'); if (b) { set(b.dataset.v); sync(); } }; segs.push([id, get]); }
+const segs = [], RANGE = { frame: v => v + ' mm', angle: v => v + '°', brightness: v => v, contrast: v => v, saturation: v => v, depth: v => (+v).toFixed(1) + ' mm' };
+function sync() {
+  for (const [id, get] of segs) for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === get());
+  for (const k of ['size', 'shape', 'levels', 'blend', 'cell', 'w', 'h', 'frame', 'angle', 'brightness', 'contrast', 'saturation']) if (document.activeElement !== $(k) || $(k).type !== 'number') $(k).value = S[k];
+  $('depth').value = S.depth[S.mode]; S.inks.forEach((v, i) => { $('ink' + i).value = v; }); if (document.activeElement !== $('name')) $('name').value = S.name;
+  for (const k in RANGE) $(k).nextElementSibling.textContent = RANGE[k]($(k).value);
+  const color = S.mode === 'color', box = S.size === 'box';
+  $('fWH').hidden = S.size !== 'custom'; $('fSwap').hidden = box || S.w === S.h; $('fFrame').hidden = box;
+  $('fShape').hidden = color; $('fAngle').hidden = color || S.shape !== 'curved'; $('fSat').hidden = !color; $('colorOnly').hidden = !color;
+  $('modeNote').textContent = color ? 'Uses cyan, magenta, yellow and white PLA. Prints lying down with the picture facing the bed, so look at it from the smooth side.' : 'Uses one roll of plain white PLA. Look at it from the raised side.';
+  $('shapeNote').textContent = box ? 'Same outside size and margins as your light box panels, 107.8 × 151.8 mm.' : color ? '' : S.shape === 'upright' ? 'Standing up shows the finest detail but takes longer. The file adds a brim to hold it.' : S.shape === 'curved' ? 'Prints standing up with a brim. A bend of 300° makes a lamp shade.' : '';
+  $('shapeNote').hidden = !$('shapeNote').textContent;
+}
+const changed = () => { keep(); if (!making) say(""); sync(); refresh(); };
+seg('mode', () => S.mode, v => { S.mode = v; keep(); refresh(); });
+seg('view', () => view, v => { view = v; draw(); });
+$('size').onchange = e => { S.size = e.target.value; if (SIZES[S.size]) [S.w, S.h] = SIZES[S.size]; changed(); };
+for (const k of ['w', 'h']) $(k).onchange = e => { S[k] = Math.min(240, Math.max(20, +e.target.value || 100)); e.target.value = S[k]; changed(); };
+$('swap').onclick = () => { [S.w, S.h] = [S.h, S.w]; changed(); };
+for (const k of ['frame', 'angle', 'brightness', 'contrast', 'saturation']) $(k).oninput = e => { S[k] = +e.target.value; changed(); };
+$('depth').oninput = e => { S.depth[S.mode] = +e.target.value; changed(); };
+for (const k of ['shape', 'blend']) $(k).onchange = e => { S[k] = e.target.value; changed(); };
+for (const k of ['levels', 'cell']) $(k).onchange = e => { S[k] = +e.target.value; changed(); };
+S.inks.forEach((_, i) => { $('ink' + i).oninput = e => { S.inks[i] = e.target.value; changed(); }; });
+$('name').oninput = e => { S.name = e.target.value; keep(); };
+$('reset').onclick = () => { for (const k of ['brightness', 'contrast', 'saturation']) S[k] = DEF[k]; changed(); };
+$('pick').onclick = () => $('file').click();
+$('file').onchange = e => { loadPhoto(e.target.files[0]); e.target.value = ''; };
+$('turn').onclick = () => { pos.rot = (pos.rot + 1) % 4; pos.x = pos.y = 0; refresh(); };
+$('center').onclick = () => { Object.assign(pos, { x: 0, y: 0, zoom: 1 }); $('zoom').value = 1; refresh(); };
+const zoomTo = z => { z = Math.min(6, Math.max(1, z)); pos.x *= z / pos.zoom; pos.y *= z / pos.zoom; pos.zoom = z; $('zoom').value = z; refresh(); };
+$('zoom').oninput = e => zoomTo(+e.target.value);
+
+const panel = $('panel'), ptr = new Map(); let gap = 0;
+const spread = () => { const [a, b] = [...ptr.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+panel.onpointerdown = e => { panel.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 2) gap = spread(); };
+panel.onpointermove = e => {
+  const o = ptr.get(e.pointerId); if (!o || !last) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptr.size === 2) { const n = spread(); if (gap) zoomTo(pos.zoom * n / gap); gap = n; return; }
+  const k = panel.clientWidth / last.g.W; pos.x += (e.clientX - o[0]) / (S.w * k); pos.y += (e.clientY - o[1]) / (S.h * k); refresh();
+};
+panel.onpointerup = panel.onpointercancel = e => { ptr.delete(e.pointerId); gap = 0; };
+panel.addEventListener('wheel', e => { e.preventDefault(); zoomTo(pos.zoom * Math.exp(-e.deltaY * .0015)); }, { passive: false });
+panel.onkeydown = e => { const d = { ArrowLeft: [-.01, 0], ArrowRight: [.01, 0], ArrowUp: [0, -.01], ArrowDown: [0, .01] }[e.key]; if (d) { e.preventDefault(); pos.x += d[0]; pos.y += d[1]; refresh(); } };
+addEventListener('dragover', e => { e.preventDefault(); $('room').classList.add('drop'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('room').classList.remove('drop'); });
+addEventListener('drop', e => { e.preventDefault(); $('room').classList.remove('drop'); loadPhoto(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) loadPhoto(f); });
+
+// ---- file. Every save of the same name gets the next version number.
+function nextName(p) {
+  const base = p.name.replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim().replace(/\s+/g, '_') || 'Lithophane', kind = p.mode === 'color' ? 'Color' : 'White', k = base + '_' + kind;
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem('litho-v') || '{}'); } catch {}
+  seen = { ...seen, ...mem }; const n = (seen[k] || 0) + 1;
+  return { file: `${k}_v${n}.3mf`, done() { mem[k] = n; try { localStorage.setItem('litho-v', JSON.stringify({ ...seen, [k]: n })); } catch {} } };
+}
+const mem = {};
+$('make').onclick = async () => {
+  making = true; $('make').disabled = true; say('Building the model…');
+  try {
+    const r = await ask('make', v => say(`Writing the file… ${Math.round(v * 100)}%`)), n = nextName(r.p);
+    const after = r.p.mode === 'color' ? 'In your slicer, open it as a project so the four colors stay in their slots.' : 'In your slicer, open it as a project to keep the print settings.';
+    if (window.claude?.use) {
+      say('Confirm the download to save it.');
+      const d = await window.claude.use('downloads');
+      if (!d) { say('Downloads are not available in this view. Open the page in a browser on claude.ai and try again.', true); return; }
+      await d.save({ filename: n.file, data: r.file });
+    } else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.file); a.download = n.file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    n.done(); say(`Saved ${n.file}. ${after}`);
+  } catch (e) { say(e?.code === 'declined' ? 'Download canceled.' : 'The file could not be saved: ' + (e?.message || e), e?.code !== 'declined'); }
+  finally { making = false; $('make').disabled = !!Litho.problems(params()).length; }
+};
+
+photo = samplePhoto(); sync(); refresh();
+new ResizeObserver(() => draw()).observe($('room'));
+document.fonts?.ready.then(draw);
+}
+</script>
+</body>
+</html>

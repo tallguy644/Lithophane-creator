@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lithophane Creator</title>
+<meta name="claude:search" content="Lithophane Creator: a tool that turns a photo into a 3D-printable lithophane, a panel that shows the picture when lit from behind. Makes color panels from cyan, magenta, yellow and white filament, or plain white ones that are flat, standing or curved. Shows a glowing preview on a dark page and downloads a 3MF file for a Flashforge Creator 5.">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0a11;--side:#12121d;--ink:#eef0f7;--dim:#a3a8bb;--line:#2b2c3f;--field:#1b1c2b;--act:#7b4dff;--soft:#c9b8f8;--bad:#ff9a9a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+h1,h2{font-family:"Space Grotesk",Archivo,sans-serif;font-weight:600;margin:0;line-height:1.1}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:1px solid var(--line);background:var(--field);border-radius:10px;padding:8px 14px}
+button:hover{border-color:var(--soft)}
+:focus-visible{outline:2px solid var(--soft);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:100vh}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<style>
+#stage{display:flex;flex-direction:column;padding:20px 24px;gap:14px;position:sticky;top:0;height:100vh}
+#stage header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+h1{font-size:26px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;padding:3px;background:var(--side)}
+.seg button{flex:1;border:0;background:none;border-radius:9px;padding:6px 12px;color:var(--dim);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--act);color:#fff}
+#room{flex:1;min-height:0;display:grid;place-items:center;position:relative}
+#panel{touch-action:none;cursor:grab;border-radius:3px;transition:box-shadow .35s}
+#panel:active{cursor:grabbing}
+#room.drop::after{content:"Drop the photo here";position:absolute;inset:0;display:grid;place-items:center;border:2px dashed var(--soft);border-radius:16px;background:#0a0a11cc;font-size:20px}
+#tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
+#tools label{display:flex;gap:10px;align-items:center;color:var(--dim)}
+#tools input{width:150px}
+#hint{margin:0;text-align:center;color:var(--dim);font-size:14px}
+input[type=range]{accent-color:var(--act);height:32px}
+@media(max-width:860px){#stage{position:static;height:auto;padding:16px}#room{height:50vh;flex:none}}
+</style>
+<section id="stage">
+  <header><h1>Lithophane Creator</h1>
+    <div class="seg" id="view" role="group" aria-label="Preview"><button data-v="on" aria-pressed="true">Light on</button><button data-v="off" aria-pressed="false">Light off</button><button data-v="photo" aria-pressed="false">Photo</button></div>
+  </header>
+  <div id="room"><canvas id="panel" tabindex="0" role="img" aria-label="Preview of the lithophane. Drag or use the arrow keys to move the photo."></canvas></div>
+  <div id="tools">
+    <button id="pick">Choose photo</button><input type="file" id="file" accept="image/*" hidden>
+    <button id="turn">Rotate</button>
+    <label>Zoom <input type="range" id="zoom" min="1" max="6" step="0.01" value="1"></label>
+    <button id="center">Center</button>
+  </div>
+  <p id="hint">Sample picture. Choose a photo or drop one here, then drag it into place.</p>
+</section>
+
+<style>
+#side{background:var(--side);border-left:1px solid var(--line);padding:22px 22px 0;display:flex;flex-direction:column;gap:22px}
+#side section{display:grid;gap:12px}
+h2{font-size:18px}
+.f{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;align-items:center}
+.f>span:first-child,.f>label:first-child{color:var(--dim);font-size:15px}
+.f output{color:var(--ink);font-variant-numeric:tabular-nums}
+.r{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:8px;align-items:center}.r output{text-align:right;font-size:15px}
+select,input[type=number],input[type=text]{width:100%;min-height:44px;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px}
+.two{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;color:var(--dim)}
+#inks{display:flex;gap:10px}#inks label{flex:1;font-size:14px;color:var(--dim)}#inks input{display:block;width:100%;height:44px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.note{margin:0;color:var(--dim);font-size:14px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::before{content:"+";width:20px;color:var(--soft)}details[open] summary::before{content:"–"}
+details>div{display:grid;gap:12px;padding-bottom:6px}
+#go{position:sticky;bottom:0;margin:0 -22px;padding:16px 22px 20px;background:var(--side);border-top:1px solid var(--line);display:grid;gap:12px}
+#stats{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;margin:0;gap:4px 10px}
+#stats div{display:grid}#stats dt{color:var(--dim);font-size:13px}#stats dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+#make{background:var(--act);border-color:var(--act);color:#fff;font-weight:600;min-height:50px}
+#make:disabled{opacity:.55;cursor:default}
+#msg{margin:0;font-size:14px;color:var(--soft)}#msg.bad{color:var(--bad)}#msg:empty{display:none}
+@media(max-width:860px){#side{border-left:0;border-top:1px solid var(--line)}#go{position:static}}
+</style>
+<aside id="side">
+  <section>
+    <div class="seg" id="mode" role="group" aria-label="Type"><button data-v="color" aria-pressed="true">Color</button><button data-v="white" aria-pressed="false">White only</button></div>
+    <p class="note" id="modeNote"></p>
+  </section>
+  <section>
+    <h2>Size and shape</h2>
+    <div class="f"><label for="size">Size</label><select id="size">
+      <option value="box">Light box photo</option><option value="test">Small test, 50 × 70 mm</option><option value="4x6">4 × 6 in</option><option value="5x7">5 × 7 in</option><option value="square">Square, 100 mm</option><option value="custom">Custom</option></select></div>
+    <div class="f" id="fWH"><span>Picture, mm</span><div class="two"><input type="number" id="w" min="20" max="240" aria-label="Width in millimeters"><span>×</span><input type="number" id="h" min="20" max="240" aria-label="Height in millimeters"></div></div>
+    <div class="f" id="fSwap"><span>Direction</span><button id="swap">Swap tall and wide</button></div>
+    <div class="f" id="fFrame"><label for="frame">Frame</label><div class="r"><input type="range" id="frame" min="0" max="12" step="0.5"><output></output></div></div>
+    <div class="f" id="fShape"><label for="shape">Shape</label><select id="shape"><option value="lying">Flat, lying down</option><option value="upright">Flat, standing up</option><option value="curved">Curved</option></select></div>
+    <div class="f" id="fAngle"><label for="angle">Curve</label><div class="r"><input type="range" id="angle" min="40" max="300" step="5"><output></output></div></div>
+    <p class="note" id="shapeNote"></p>
+  </section>
+  <section>
+    <h2>Picture</h2>
+    <div class="f"><label for="brightness">Brightness</label><div class="r"><input type="range" id="brightness" min="-50" max="50"><output></output></div></div>
+    <div class="f"><label for="contrast">Contrast</label><div class="r"><input type="range" id="contrast" min="-40" max="60"><output></output></div></div>
+    <div class="f" id="fSat"><label for="saturation">Color strength</label><div class="r"><input type="range" id="saturation" min="-60" max="80"><output></output></div></div>
+    <button id="reset">Reset picture settings</button>
+  </section>
+  <details>
+    <summary>Print details</summary>
+    <div>
+      <div id="colorOnly" style="display:grid;gap:12px">
+        <div class="f"><label for="levels">Color range</label><select id="levels"><option value="3">Fewer layers, faster</option><option value="4">Standard</option><option value="5">More shades, slower</option></select></div>
+        <div class="f"><label for="blend">Color mixing</label><select id="blend"><option value="clumps">Balanced</option><option value="dots">Fine dots, smoothest, slowest</option><option value="flat">Solid patches, fastest</option></select></div>
+        <div class="f"><label for="cell">Dot size</label><select id="cell"><option value="0.4">0.4 mm, very fine</option><option value="0.8">0.8 mm</option><option value="1.2">1.2 mm, easiest to print</option></select></div>
+        <p class="note">Match these to your spools for a truer preview. The file expects cyan in slot 1, magenta in 2, yellow in 3 and white in 4.</p>
+        <div id="inks"><label>Cyan<input type="color" id="ink0"></label><label>Magenta<input type="color" id="ink1"></label><label>Yellow<input type="color" id="ink2"></label></div>
+      </div>
+      <div class="f"><label for="depth">Relief depth</label><div class="r"><input type="range" id="depth" min="1" max="3" step="0.1"><output></output></div></div>
+      <p class="note">Deeper relief gives darker darks and takes longer to print.</p>
+    </div>
+  </details>
+  <div id="go">
+    <dl id="stats"></dl>
+    <div class="f"><label for="name">File name</label><input type="text" id="name" maxlength="60"></div>
+    <button id="make">Make 3MF</button>
+    <p id="msg" role="status"></p>
+  </div>
+</aside>
+</main>
+<script id="s-fflate">/*FFLATE*/</script>
+<script id="s-core">/*CORE*/</script>
+<script id="s-work">/*WORKER*/</script>
+<script id="s-settings" type="application/json">/*SETTINGS*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
