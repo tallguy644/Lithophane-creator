@@ -1,10 +1,27 @@
 {
 const $ = id => document.getElementById(id);
 const SETTINGS = JSON.parse($('s-settings').textContent);
-const DEF = { mode: 'color', size: 'box', w: 100, h: 140, frame: 3, shape: 'lying', angle: 120, brightness: 0, contrast: 0, saturation: 15, levels: 4, blend: 'clumps', cell: 0.8, depth: { color: 2.2, white: 2.2 }, inks: ['#0086D6', '#EC008C', '#F4EE2A'], name: 'Lithophane' };
-const SIZES = { box: [100, 140], test: [50, 70], '4x6': [101.6, 152.4], '5x7': [127, 177.8], square: [100, 100] };
+const DEF = { mode: 'color', size: 'small', turn: false, boxes: [], w: 98, h: 148, frame: 3, shape: 'lying', angle: 120, brightness: 0, contrast: 0, saturation: 15, levels: 4, blend: 'clumps', cell: 0.8, depth: { color: 2.2, white: 2.2 }, inks: ['#0086D6', '#EC008C', '#F4EE2A'], name: 'Lithophane' };
+// Light boxes: panel size, thickness at the edge, and how much of each edge the box covers.
+// The V2 sizes were measured from the LightboxV2 3MF files: 4 mm between the front clips and the ledge,
+// so panels are 3.9 mm (one layer of play), and 0.6 mm side play.
+const BOXES = {
+  small: { name: 'Small', w: 106, h: 156, t: 3.9, m: { l: 4, r: 4, t: 4, b: 4 } },
+  medium: { name: 'Medium', w: 156, h: 156, t: 3.9, m: { l: 4, r: 4, t: 4, b: 4 } },
+  large: { name: 'Large', w: 156, h: 207, t: 3.9, m: { l: 4, r: 4, t: 4, b: 4 } },
+  box: { name: 'First', w: 107.8, h: 151.8, t: 4, m: { l: 3.9, r: 3.9, t: 4, b: 7.8 } }
+};
+const SIZES = { test: [50, 70], '4x6': [101.6, 152.4], '5x7': [127, 177.8], square: [100, 100] };
 let S = structuredClone(DEF);
 try { const o = JSON.parse(localStorage.getItem('litho') || '{}'); for (const k in DEF) if (typeof o[k] === typeof DEF[k]) S[k] = o[k]; } catch {}
+const num = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
+S.boxes = (Array.isArray(S.boxes) ? S.boxes : []).filter(b => b && typeof b.name === 'string' && num(b.w, 20, 240) && num(b.h, 20, 240) && num(b.t, 2, 8) && num(b.edge, 0, 20));
+function theBox() {
+  const own = /^own(\d+)$/.exec(S.size), o = own && S.boxes[own[1]];
+  const b = own ? o && { ...o, m: { l: o.edge, r: o.edge, t: o.edge, b: o.edge } } : BOXES[S.size];
+  if (!b || !S.turn || b.w === b.h) return b || null;
+  return { ...b, w: b.h, h: b.w, m: { l: b.m.b, t: b.m.l, r: b.m.t, b: b.m.r } };
+}
 const keep = () => { try { localStorage.setItem('litho', JSON.stringify(S)); } catch {} };
 
 // ---- photo and where it sits
@@ -49,11 +66,14 @@ async function loadPhoto(file) {
 }
 
 function params() {
-  const box = S.size === 'box', f = S.frame, m = box ? { l: 3.9, r: 3.9, t: 4, b: 7.8 } : { l: f, r: f, t: f, b: f };
-  const white = S.mode === 'white', depth = S.depth[S.mode];
-  const p = { mode: S.mode, shape: white && S.shape === 'curved' ? 'curved' : 'flat', stand: S.shape === 'upright' ? 'upright' : 'lying', angle: S.angle, w: S.w, h: S.h, margins: m,
+  const box = theBox(), f = S.frame, m = box ? box.m : { l: f, r: f, t: f, b: f };
+  const white = S.mode === 'white', tmin = Litho.layout({ mode: S.mode, margins: m, w: 50, h: 50, cell: S.cell, levels: S.levels, depth: 1 }).tmin;
+  if (box) { S.w = r2(box.w - m.l - m.r); S.h = r2(box.h - m.t - m.b); }
+  // in a light box nothing may stick out past the edge, or the panel will not seat
+  const depth = box ? Math.max(0.5, Math.min(S.depth[S.mode], r2(box.t - tmin))) : S.depth[S.mode];
+  const p = { mode: S.mode, shape: white && !box && S.shape === 'curved' ? 'curved' : 'flat', stand: S.shape === 'upright' ? 'upright' : 'lying', angle: S.angle, w: S.w, h: S.h, margins: m,
     levels: S.levels, cell: S.cell, blend: S.blend, depth, brightness: S.brightness, contrast: S.contrast, saturation: S.saturation, inks: S.inks, name: S.name.trim() || 'Lithophane' };
-  p.frameT = box ? 4 : f ? Litho.layout({ ...p, frameT: 0 }).tmax : 0;
+  p.frameT = box ? box.t : f ? Litho.layout({ ...p, frameT: 0 }).tmax : 0;
   return p;
 }
 
@@ -69,6 +89,12 @@ function crop(nx, ny) {
   g.translate(nx / 2 + pos.x * nx, ny / 2 + pos.y * ny); g.rotate(pos.rot * Math.PI / 2); g.scale(s, s);
   g.drawImage(src, -photo.width / 2, -photo.height / 2, photo.width, photo.height);
   return c;
+}
+const r2 = v => Math.round(v * 100) / 100;
+function trouble() {
+  const p = params(), box = theBox(), out = Litho.problems(p), g = Litho.layout(p);
+  if (box && g.tmin + 0.9 > box.t) out.push('This box takes a panel too thin for a good ' + (S.mode === 'color' ? 'color picture. Pick "Fewer layers" under Print details, or White only.' : 'picture.'));
+  return out;
 }
 const clamp = (v, m) => Math.min(Math.max(0, m), Math.max(-Math.max(0, m), v));
 
@@ -93,7 +119,7 @@ function ask(job, progress) {
 let busy = false, again = false, making = false;
 async function refresh() {
   if (busy) { again = true; return; }
-  const bad = Litho.problems(params());
+  const bad = trouble();
   busy = true;
   try { last = await ask('view'); draw(); figures(); if (bad.length) say(bad.join(' '), true); else if ($('msg').classList.contains('bad')) say(''); }
   catch (e) { say('The preview failed: ' + e.message, true); }
@@ -142,22 +168,39 @@ function seg(id, get, set) { $(id).onclick = e => { const b = e.target.closest('
 const segs = [], RANGE = { frame: v => v + ' mm', angle: v => v + '°', brightness: v => v, contrast: v => v, saturation: v => v, depth: v => (+v).toFixed(1) + ' mm' };
 function sync() {
   for (const [id, get] of segs) for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === get());
+  drawSizes();
   for (const k of ['size', 'shape', 'levels', 'blend', 'cell', 'w', 'h', 'frame', 'angle', 'brightness', 'contrast', 'saturation']) if (document.activeElement !== $(k) || $(k).type !== 'number') $(k).value = S[k];
   $('depth').value = S.depth[S.mode]; S.inks.forEach((v, i) => { $('ink' + i).value = v; }); if (document.activeElement !== $('name')) $('name').value = S.name;
   for (const k in RANGE) $(k).nextElementSibling.textContent = RANGE[k]($(k).value);
-  const color = S.mode === 'color', box = S.size === 'box';
-  $('fWH').hidden = S.size !== 'custom'; $('fSwap').hidden = box || S.w === S.h; $('fFrame').hidden = box;
+  const color = S.mode === 'color', box = theBox(), own = S.size.startsWith('own');
+  if (box) { const p = params(); if (p.depth < S.depth[S.mode]) $('depth').nextElementSibling.textContent = p.depth.toFixed(1) + ' mm'; }
+  $('depthNote').textContent = box ? `Kept to what fits a ${box.t} mm thick panel.` : 'Deeper relief gives darker darks and takes longer to print.';
+  $('curvedOpt').disabled = !!box; if (box && S.shape === 'curved') { S.shape = 'lying'; $('shape').value = 'lying'; }
+  $('drop').hidden = !own;
+  $('fWH').hidden = S.size !== 'custom'; $('fSwap').hidden = S.w === S.h; $('fFrame').hidden = box;
   $('fShape').hidden = color; $('fAngle').hidden = color || S.shape !== 'curved'; $('fSat').hidden = !color; $('colorOnly').hidden = !color;
   $('modeNote').textContent = color ? 'Uses cyan, magenta, yellow and white PLA. Prints lying down with the picture facing the bed, so look at it from the smooth side.' : 'Uses one roll of plain white PLA. Look at it from the raised side.';
-  $('shapeNote').textContent = box ? 'Same outside size and margins as your light box panels, 107.8 × 151.8 mm.' : color ? '' : S.shape === 'upright' ? 'Standing up shows the finest detail but takes longer. The file adds a brim to hold it.' : S.shape === 'curved' ? 'Prints standing up with a brim. A bend of 300° makes a lamp shade.' : '';
+  $('shapeNote').textContent = box ? `Fits the ${box.name} light box: ${box.w} × ${box.h} mm, ${box.t} mm thick at the edge.` + (S.turn && box.w !== box.h ? ' Turned for a box lying on its side.' : '') : color ? '' : S.shape === 'upright' ? 'Standing up shows the finest detail but takes longer. The file adds a brim to hold it.' : S.shape === 'curved' ? 'Prints standing up with a brim. A bend of 300° makes a lamp shade.' : '';
   $('shapeNote').hidden = !$('shapeNote').textContent;
 }
-const changed = () => { keep(); if (!making) say(""); sync(); refresh(); };
+const changed = () => { params(); keep(); if (!making) say(""); sync(); refresh(); };
 seg('mode', () => S.mode, v => { S.mode = v; keep(); refresh(); });
 seg('view', () => view, v => { view = v; draw(); });
-$('size').onchange = e => { S.size = e.target.value; if (SIZES[S.size]) [S.w, S.h] = SIZES[S.size]; changed(); };
+function drawSizes() {
+  const g = $('ownBoxes'); g.replaceChildren(...S.boxes.map((b, i) => { const o = document.createElement('option'); o.value = 'own' + i; o.textContent = `${b.name}, ${b.w} × ${b.h} mm`; return o; })); g.hidden = !S.boxes.length;
+  if (!SIZES[S.size] && S.size !== 'custom' && !theBox()) S.size = 'small';
+}
+$('addBox').onclick = () => { $('boxForm').hidden = !$('boxForm').hidden; if (!$('boxForm').hidden) $('bName').focus(); };
+$('boxForm').onsubmit = e => {
+  e.preventDefault(); const v = id => parseFloat($(id).value), b = { name: $('bName').value.trim() || 'My box', w: r2(v('bW') - 0.6), h: r2(v('bH') - 0.6), t: r2(v('bT')), edge: r2(v('bE')) };
+  const bad = !num(b.w, 20, 240) || !num(b.h, 20, 240) ? 'The opening has to be between 21 and 240 mm each way.' : !num(b.t, 2, 8) ? 'Panel thickness has to be between 2 and 8 mm.' : !num(b.edge, 0, 20) || b.edge * 2 > Math.min(b.w, b.h) - 20 ? 'That edge is too wide for this box.' : '';
+  $('bMsg').textContent = bad; if (bad) return;
+  S.boxes.push(b); S.size = 'own' + (S.boxes.length - 1); S.turn = false; $('boxForm').reset(); $('boxForm').hidden = true; changed();
+};
+$('drop').onclick = () => { S.boxes.splice(+S.size.slice(3), 1); S.size = 'small'; changed(); };
+$('size').onchange = e => { S.turn = false; S.size = e.target.value; if (SIZES[S.size]) [S.w, S.h] = SIZES[S.size]; changed(); };
 for (const k of ['w', 'h']) $(k).onchange = e => { S[k] = Math.min(240, Math.max(20, +e.target.value || 100)); e.target.value = S[k]; changed(); };
-$('swap').onclick = () => { [S.w, S.h] = [S.h, S.w]; changed(); };
+$('swap').onclick = () => { if (theBox()) S.turn = !S.turn; else [S.w, S.h] = [S.h, S.w]; changed(); };
 for (const k of ['frame', 'angle', 'brightness', 'contrast', 'saturation']) $(k).oninput = e => { S[k] = +e.target.value; changed(); };
 $('depth').oninput = e => { S.depth[S.mode] = +e.target.value; changed(); };
 for (const k of ['shape', 'blend']) $(k).onchange = e => { S[k] = e.target.value; changed(); };
@@ -190,7 +233,8 @@ addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0
 
 // ---- file. Every save of the same name gets the next version number.
 function nextName(p) {
-  const base = p.name.replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim().replace(/\s+/g, '_') || 'Lithophane', kind = p.mode === 'color' ? 'Color' : 'White', k = base + '_' + kind;
+  const base = p.name.replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim().replace(/\s+/g, '_') || 'Lithophane', kind = p.mode === 'color' ? 'Color' : 'White', box = theBox();
+  const k = [base, box && box.name.replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim().replace(/\s+/g, '_'), kind].filter(Boolean).join('_');
   let seen = {}; try { seen = JSON.parse(localStorage.getItem('litho-v') || '{}'); } catch {}
   seen = { ...seen, ...mem }; const n = (seen[k] || 0) + 1;
   return { file: `${k}_v${n}.3mf`, done() { mem[k] = n; try { localStorage.setItem('litho-v', JSON.stringify({ ...seen, [k]: n })); } catch {} } };
@@ -209,10 +253,10 @@ $('make').onclick = async () => {
     } else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.file); a.download = n.file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     n.done(); say(`Saved ${n.file}. ${after}`);
   } catch (e) { say(e?.code === 'declined' ? 'Download canceled.' : 'The file could not be saved: ' + (e?.message || e), e?.code !== 'declined'); }
-  finally { making = false; $('make').disabled = !!Litho.problems(params()).length; }
+  finally { making = false; $('make').disabled = !!trouble().length; }
 };
 
-photo = samplePhoto(); sync(); refresh();
+photo = samplePhoto(); params(); sync(); refresh();
 new ResizeObserver(() => draw()).observe($('room'));
 document.fonts?.ready.then(draw);
 }
