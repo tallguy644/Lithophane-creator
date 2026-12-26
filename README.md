@@ -4,11 +4,10 @@ Turns a photo into a print-ready lithophane 3MF, right in the browser. Photos ne
 
 - **Color:** cyan, magenta, yellow and white PLA (slots 1-4), printed lying down, picture side on the bed.
   Each ink gets its own band of layers, so a panel needs only about 12 filament swaps.
-- **White only:** flat lying down, flat standing up, or curved (up to a 300 degree lamp shade).
+- **White only:** printed lying down or standing up.
 - The 3MF carries Flashforge Creator 5 (0.4 nozzle) print settings, taken from OrcaSlicer's profiles.
 - Light box sizes (LightboxV2): Small 106 x 156, Medium 156 x 156, Large 156 x 207 mm, all 3.9 mm thick at the edge
-  (the frame leaves 4 mm),
-  plus the first 107.8 x 151.8 mm box. "Add a light box" saves more, in that browser only.
+  (the frame leaves 4 mm).
 
 `index.html` is the whole app; host it anywhere.
 
