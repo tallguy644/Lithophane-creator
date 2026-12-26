@@ -4,7 +4,7 @@ const out = process.argv[2]; if (out) fs.mkdirSync(out, { recursive: true });
 const base = { mode: 'color', shape: 'flat', stand: 'lying', angle: 120, w: 100, h: 140, margins: { l: 3.9, r: 3.9, t: 4, b: 7.8 }, frameT: 4, levels: 4, depth: 2.2, cell: 0.8, blend: 'clumps', brightness: 0, contrast: 0, saturation: 15, inks: ['#0086D6', '#EC008C', '#F4EE2A'], name: 'Test' };
 const none = { l: 0, r: 0, t: 0, b: 0 }, three = { l: 3, r: 3, t: 3, b: 3 };
 const cases = {
-  lightbox: {}, dots: { blend: 'dots' }, small: { w: 50, h: 70, margins: three, frameT: 3 }, nofr: { w: 60, h: 40, margins: none, levels: 3, blend: 'flat', cell: 1.2 }, rich: { w: 60, h: 60, levels: 5, cell: 0.4, margins: three },
+  lightbox: {}, parts: { half: true }, dots: { blend: 'dots' }, small: { w: 50, h: 70, margins: three, frameT: 3 }, nofr: { w: 60, h: 40, margins: none, levels: 3, blend: 'flat', cell: 1.2 }, rich: { w: 60, h: 60, levels: 5, cell: 0.4, margins: three },
   wide: { w: 210, h: 140, margins: three },
   white: { mode: 'white', depth: 2.2, margins: three, frameT: 3 }, upright: { mode: 'white', depth: 2.2, stand: 'upright', w: 60, h: 80 },
   curved: { mode: 'white', depth: 2.2, shape: 'curved', w: 120, h: 90, margins: three, frameT: 3 }, lamp: { mode: 'white', depth: 2.2, shape: 'curved', angle: 300, w: 200, h: 100, margins: none }
@@ -22,7 +22,7 @@ function photo(nx, ny) {
 let bad = 0;
 for (const [nm, o] of Object.entries(cases)) {
   const p = { ...base, ...o, name: nm }, g = L.layout(p), t0 = Date.now();
-  const an = L.analyze(photo(g.nx, g.ny), p), t1 = Date.now(), b = L.build(an, p), t2 = Date.now(), z = L.make3MF(b, p, S), t3 = Date.now();
+  const an = L.analyze(photo(g.nx, g.ny), p, o.half && Uint8Array.from({ length: g.nx * g.ny }, (_, i) => i % g.nx < g.nx / 2 ? 255 : 0)), t1 = Date.now(), b = L.build(an, p), t2 = Date.now(), z = L.make3MF(b, p, S), t3 = Date.now();
   let vol = 0, notes = [];
   for (const m of b.parts) {
     const e = new Map(), n = m.v.length / 3;
@@ -31,6 +31,7 @@ for (const [nm, o] of Object.entries(cases)) {
     const v = m.volume(); vol += v; if (open || multi || v <= 0) notes.push(`${m.name}: open ${open} multi ${multi} vol ${v.toFixed(2)}`);
   }
   const want = L.stats(an, p).grams / 0.00124, off = Math.abs(vol / want - 1), flat = p.shape === 'flat';
+  if (o.half) { let l = 0, r = 0; an.n.forEach(a => a.forEach((v, i) => { if (i % g.ncx < g.ncx / 2) l += v; else r += v; })); if (!l || r) notes.push('ink outside the color part'); }
   if (notes.length || (flat && off > 0.02) || L.problems(p).length) bad++;
   const size = z.reduce((s, c) => s + c.length, 0);
   console.log(nm.padEnd(9), b.size.map(v => v.toFixed(1)).join('x'), 'parts', b.parts.length, 'tris', b.parts.reduce((s, m) => s + m.tris, 0), (size / 1e6).toFixed(1) + 'MB', `ms ${t1 - t0}/${t2 - t1}/${t3 - t2}`, 'vol off', (off * 100).toFixed(2) + '%', notes.join('; ') || 'solid', L.problems(p).join());

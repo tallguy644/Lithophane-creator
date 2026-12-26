@@ -22,6 +22,7 @@ const keep = () => { try { localStorage.setItem('litho', JSON.stringify(S)); } c
 
 // ---- photo and where it sits
 let photo = null, isSample = true, view = 'on', last = null;
+let parts = false, tool = 'color', mask = null, small = null; const past = [], REACH = { color: 10, tap: 10 };
 const pos = { x: 0, y: 0, zoom: 1, rot: 0 };   // x, y: shift as a share of the picture size
 
 function samplePhoto() {
@@ -54,10 +55,10 @@ async function loadPhoto(file) {
     const s = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(b.width * s)); c.height = Math.max(1, Math.round(b.height * s));
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); b.close();
-    photo = c; isSample = false; Object.assign(pos, { x: 0, y: 0, zoom: 1, rot: 0 }); $('zoom').value = 1;
+    photo = c; isSample = false; newMask(); Object.assign(pos, { x: 0, y: 0, zoom: 1, rot: 0 }); $('zoom').value = 1;
     const n = (file.name || '').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_ -]+/gu, ' ').trim();
     if (n && !/^(image|img|pxl|dsc)?[\d_ -]*$/i.test(n)) { S.name = n.slice(0, 50); $('name').value = S.name; keep(); }
-    $('hint').textContent = 'Drag to move the photo. Scroll or pinch to zoom.'; say(''); refresh();
+    say(''); sync(); refresh();
   } catch { say('That file would not open as a picture. Try a JPG or PNG. HEIC photos need converting first.', true); }
 }
 
@@ -73,13 +74,49 @@ function params() {
   return p;
 }
 
-function crop(nx, ny) {
+// ---- which parts are in color: a see-through sheet over the photo, filled where color stays
+function newMask() {
+  const k = Math.min(1, 1000 / Math.max(photo.width, photo.height)); past.length = 0; small = null;
+  mask = document.createElement('canvas'); mask.width = Math.max(1, Math.round(photo.width * k)); mask.height = Math.max(1, Math.round(photo.height * k));
+}
+const mg = () => mask.getContext('2d', { willReadFrequently: true });
+function remember() { past.push(mg().getImageData(0, 0, mask.width, mask.height)); if (past.length > 10) past.shift(); $('undo').disabled = false; }
+// where a pointer is on the mask, and how many mask pixels make a millimeter there
+function spot(e) {
+  const { p, g } = last, b = panel.getBoundingClientRect(), mm = g.W / b.width;
+  const u = ((e.clientX - b.left) * mm - p.margins.l) / p.w * g.nx, v = ((e.clientY - b.top) * mm - p.margins.t) / p.h * g.ny;
+  const s = fit(g.nx, g.ny), a = -pos.rot * Math.PI / 2, dx = (u - g.nx / 2 - pos.x * g.nx) / s, dy = (v - g.ny / 2 - pos.y * g.ny) / s, k = mask.width / photo.width;
+  return { x: (dx * Math.cos(a) - dy * Math.sin(a) + photo.width / 2) * k, y: (dx * Math.sin(a) + dy * Math.cos(a) + photo.height / 2) * k, mm: g.nx / p.w / s * k, px: 1 / mm };
+}
+function brush(a, b) {
+  const g = mg(); g.globalCompositeOperation = tool === 'gray' ? 'destination-out' : 'source-over'; g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round'; g.lineWidth = REACH.color * b.mm;
+  g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x + .01, b.y); g.stroke(); g.globalCompositeOperation = 'source-over';
+}
+/* Fill outward from the tapped point over similar color. Tapping a part that is already in color takes it back. */
+function tapFill(at) {
+  const W = mask.width, H = mask.height, x0 = Math.floor(at.x), y0 = Math.floor(at.y); if (x0 < 0 || y0 < 0 || x0 >= W || y0 >= H) return;
+  if (!small) { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.filter = 'blur(1px)'; g.drawImage(photo, 0, 0, W, H); small = g.getImageData(0, 0, W, H).data; }
+  const M = mg().getImageData(0, 0, W, H), d = M.data, s = small, i0 = y0 * W + x0, on = d[i0 * 4 + 3] < 128, lim = (REACH.tap * 5) ** 2, seen = new Uint8Array(W * H), st = [i0];
+  // tone counts for less than hue, so shadows and folds stay with their object
+  const of = i => { const r = s[i * 4], g = s[i * 4 + 1], b = s[i * 4 + 2]; return [(r + g + b) / 3 * .6, (r - g) * .9, ((r + g) / 2 - b) * .9]; }, c0 = of(i0);
+  seen[i0] = 1;
+  while (st.length) {
+    const i = st.pop(), x = i % W; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = on ? 255 : 0;
+    for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && !seen[j]) {
+      seen[j] = 1; const c = of(j); if ((c[0] - c0[0]) ** 2 + (c[1] - c0[1]) ** 2 + (c[2] - c0[2]) ** 2 < lim) st.push(j);
+    }
+  }
+  remember(); mg().putImageData(M, 0, 0);
+}
+function fit(nx, ny) { const t = pos.rot % 2; return Math.max(nx / (t ? photo.height : photo.width), ny / (t ? photo.width : photo.height)) * pos.zoom; }
+
+function crop(nx, ny, image = photo) {
   const c = document.createElement('canvas'); c.width = nx; c.height = ny;
   // shrink in halves first so fine detail averages instead of sparkling
   const turned = pos.rot % 2, pw = turned ? photo.height : photo.width, ph = turned ? photo.width : photo.height;
-  const s = Math.max(nx / pw, ny / ph) * pos.zoom;
+  const s = fit(nx, ny);
   pos.x = clamp(pos.x, (pw * s / nx - 1) / 2); pos.y = clamp(pos.y, (ph * s / ny - 1) / 2);
-  let src = photo, k = 1;
+  let src = image, k = photo.width / image.width;
   while (s * k < 0.5) { const h = document.createElement('canvas'); h.width = Math.ceil(src.width / 2); h.height = Math.ceil(src.height / 2); h.getContext('2d').drawImage(src, 0, 0, h.width, h.height); src = h; k = photo.width / h.width; }
   const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
   g.translate(nx / 2 + pos.x * nx, ny / 2 + pos.y * ny); g.rotate(pos.rot * Math.PI / 2); g.scale(s, s);
@@ -103,6 +140,7 @@ function run(msg) { if (worker) worker.postMessage(msg); else setTimeout(() => {
 function ask(job, progress) {
   const p = params(), g = Litho.layout(p), c = crop(g.nx, g.ny);
   const msg = { id: ++seq, job, p, rgba: c.getContext('2d').getImageData(0, 0, g.nx, g.ny).data };
+  if (parts && p.mode === 'color') { const a = crop(g.nx, g.ny, mask).getContext('2d').getImageData(0, 0, g.nx, g.ny).data; msg.mask = new Uint8Array(g.nx * g.ny); for (let i = 0; i < msg.mask.length; i++) msg.mask[i] = a[i * 4 + 3]; }
   if (job === 'make') msg.settings = SETTINGS;
   return new Promise((yes, no) => { waiting.set(msg.id, { yes, no, progress, msg }); run(msg); }).then(r => ({ ...r, p, g, crop: c }));
 }
@@ -167,7 +205,10 @@ function sync() {
   { const p = params(); if (p.depth < S.depth[S.mode]) $('depth').nextElementSibling.textContent = p.depth.toFixed(1) + ' mm'; }
   $('depthNote').textContent = `Kept to what fits a ${box.t} mm thick panel.`;
   $('fSwap').hidden = box.w === box.h;
-  $('fShape').hidden = color; $('fSat').hidden = !color; $('colorOnly').hidden = !color;
+  $('fShape').hidden = color; $('fSat').hidden = !color; $('colorOnly').hidden = !color; $('partsBox').hidden = !color;
+  const picking = color && parts; $('parts').value = parts ? 'some' : 'all'; $('paint').hidden = !picking; $('ring').hidden = true;
+  $('reachL').hidden = tool === 'move'; $('reachL').firstElementChild.textContent = tool === 'tap' ? 'Color match' : 'Brush size'; $('reach').value = REACH[tool === 'tap' ? 'tap' : 'color']; $('undo').disabled = !past.length;
+  $('hint').textContent = picking ? { color: 'Paint over the parts you want in color.', gray: 'Paint over color to turn it back to black and white.', tap: 'Tap something to bring back its color. Tap it again to undo it. Raise Color match to grab more.', move: 'Drag to move the photo. Your color parts move with it.' }[tool] : isSample ? 'Sample picture. Choose a photo or drop one here, then drag it into place.' : 'Drag to move the photo. Scroll or pinch to zoom.';
   $('modeNote').textContent = color ? 'Uses cyan, magenta, yellow and white PLA. Prints lying down with the picture facing the bed, so look at it from the smooth side.' : 'Uses one roll of plain white PLA. Look at it from the raised side.';
   $('shapeNote').textContent = `Panel is ${box.w} × ${box.h} mm, ${box.t} mm thick at the edge.` + (S.turn && box.w !== box.h ? ' Turned for a box lying on its side.' : '') + (!color && S.shape === 'upright' ? ' Standing up shows the finest detail but takes longer. The file adds a brim to hold it.' : '');
 }
@@ -190,15 +231,33 @@ $('center').onclick = () => { Object.assign(pos, { x: 0, y: 0, zoom: 1 }); $('zo
 const zoomTo = z => { z = Math.min(6, Math.max(1, z)); pos.x *= z / pos.zoom; pos.y *= z / pos.zoom; pos.zoom = z; $('zoom').value = z; refresh(); };
 $('zoom').oninput = e => zoomTo(+e.target.value);
 
-const panel = $('panel'), ptr = new Map(); let gap = 0;
+seg('tool', () => tool, v => { tool = v; });
+$('parts').onchange = e => { parts = e.target.value === 'some'; if (parts && view === 'off') view = 'on'; sync(); refresh(); };
+$('reach').oninput = e => { REACH[tool === 'tap' ? 'tap' : 'color'] = +e.target.value; };
+$('undo').onclick = () => { const m = past.pop(); if (m) mg().putImageData(m, 0, 0); $('undo').disabled = !past.length; refresh(); };
+$('clear').onclick = () => { remember(); mg().clearRect(0, 0, mask.width, mask.height); refresh(); };
+$('flip').onclick = () => { remember(); const g = mg(); g.globalCompositeOperation = 'source-out'; g.fillStyle = '#fff'; g.fillRect(0, 0, mask.width, mask.height); g.globalCompositeOperation = 'source-over'; refresh(); };
+const painting = () => parts && S.mode === 'color' && tool !== 'move' && last;
+function ring(e, at) { const r = $('room').getBoundingClientRect(), d = REACH.color * at.px, o = $('ring'); o.hidden = tool === 'tap'; o.style.cssText = `left:${e.clientX - r.left}px;top:${e.clientY - r.top}px;width:${d}px;height:${d}px`; }
+
+const panel = $('panel'), ptr = new Map(); let gap = 0, stroke = null, tapAt = null;
 const spread = () => { const [a, b] = [...ptr.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-panel.onpointerdown = e => { panel.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 2) gap = spread(); };
+panel.onpointerdown = e => {
+  panel.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 2) { gap = spread(); tapAt = null; if (stroke) { stroke = null; mg().putImageData(past.pop(), 0, 0); refresh(); } return; }
+  if (!painting() || e.button) return;
+  const at = spot(e); if (tool === 'tap') { tapAt = [e.clientX, e.clientY, at]; return; } // filled on release, so a pinch never counts as a tap
+  remember(); stroke = at; brush(at, at); ring(e, at); refresh();
+};
+panel.onpointerleave = () => { $('ring').hidden = true; };
 panel.onpointermove = e => {
+  if (painting() && ptr.size < 2) { const at = spot(e); ring(e, at); if (stroke) { brush(stroke, at); stroke = at; refresh(); } return; }
   const o = ptr.get(e.pointerId); if (!o || !last) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
   if (ptr.size === 2) { const n = spread(); if (gap) zoomTo(pos.zoom * n / gap); gap = n; return; }
   const k = panel.clientWidth / last.g.W; pos.x += (e.clientX - o[0]) / (S.w * k); pos.y += (e.clientY - o[1]) / (S.h * k); refresh();
 };
-panel.onpointerup = panel.onpointercancel = e => { ptr.delete(e.pointerId); gap = 0; };
+panel.onpointerup = panel.onpointercancel = e => {
+  if (tapAt && e.type === 'pointerup' && Math.hypot(e.clientX - tapAt[0], e.clientY - tapAt[1]) < 12) { tapFill(tapAt[2]); refresh(); } tapAt = null;
+  ptr.delete(e.pointerId); gap = 0; stroke = null; if (e.pointerType !== 'mouse') $('ring').hidden = true; };
 panel.addEventListener('wheel', e => { e.preventDefault(); zoomTo(pos.zoom * Math.exp(-e.deltaY * .0015)); }, { passive: false });
 panel.onkeydown = e => { const d = { ArrowLeft: [-.01, 0], ArrowRight: [.01, 0], ArrowUp: [0, -.01], ArrowDown: [0, .01] }[e.key]; if (d) { e.preventDefault(); pos.x += d[0]; pos.y += d[1]; refresh(); } };
 addEventListener('dragover', e => { e.preventDefault(); $('room').classList.add('drop'); });
@@ -231,7 +290,7 @@ $('make').onclick = async () => {
   finally { making = false; $('make').disabled = !!trouble().length; }
 };
 
-photo = samplePhoto(); params(); sync(); refresh();
+photo = samplePhoto(); newMask(); params(); sync(); refresh();
 new ResizeObserver(() => draw()).observe($('room'));
 document.fonts?.ready.then(draw);
 }

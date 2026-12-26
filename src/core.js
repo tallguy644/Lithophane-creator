@@ -27,8 +27,8 @@
     return { color, f, nx, ny, ncx: nx / f, ncy: ny / f, L, tmin, tmax, frame, W: r4(p.w + m.l + m.r), H: r4(p.h + m.t + m.b) };
   }
 
-  /* rgba: nx*ny pixels, row 0 = top of the photo. */
-  function analyze(rgba, p) {
+  /* rgba: nx*ny pixels, row 0 = top of the photo. mask (optional): 255 = in color, 0 = black and white. */
+  function analyze(rgba, p, mask) {
     const g = layout(p), { nx, ny, f, ncx, ncy, L, color } = g, N = nx * ny;
     const floor = Math.exp(-KW * p.depth);
     const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), Y = new Float32Array(N);
@@ -44,7 +44,7 @@
       const y = lum(r, gg, b);
       const y2 = Math.pow(Math.pow(y, P) + fp, 1 / P) / norm;      // squeeze shadows into what the plastic can show
       const w = Math.min(1, y / (floor * 0.5)), q = y2 / Math.max(y, 1e-4);
-      const s = color ? st * w : 0;
+      const s = color ? st * w * (mask ? mask[i] / 255 : 1) : 0;
       R[i] = Math.max(0, y2 + (r - y) * q * s); G[i] = Math.max(0, y2 + (gg - y) * q * s); B[i] = Math.max(0, y2 + (b - y) * q * s);
       Y[i] = y2;
     }
@@ -73,13 +73,20 @@
       for (let i = 0; i < cells; i++) a[i] /= f * f;
       return a;
     });
-    const orig = T.map(a => a.slice());
+    // black and white cells get no ink at all: the white alone makes the picture there
+    let plain = null;
+    if (mask) {
+      const a = new Float32Array(cells); plain = new Uint8Array(cells);
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) a[((y / f) | 0) * ncx + ((x / f) | 0)] += mask[y * nx + x];
+      for (let i = 0; i < cells; i++) plain[i] = a[i] < 127 * f * f ? 1 : 0;
+    }
     const n = [0, 1, 2].map(() => new Uint8Array(cells)), pick = new Uint16Array(cells);
     const amt = p.blend === 'dots' ? 0.85 : p.blend === 'clumps' ? 0.6 : 0, stick = p.blend === 'clumps' ? (p.stick || 0.003) : 0, gm = v => Math.pow(v, 0.45);
     const NC = combos.length, cg = new Float32Array(NC * 3);
     combos.forEach((c, i) => { for (let k = 0; k < 3; k++) cg[i * 3 + k] = gm(c.col[k]); });
     for (let y = 0; y < ncy; y++) for (let xi = 0; xi < ncx; xi++) {
       const dir = y & 1 ? -1 : 1, x = dir > 0 ? xi : ncx - 1 - xi, i = y * ncx + x;
+      if (plain && plain[i]) continue;
       const t = [0, 1, 2].map(k => Math.min(1.15, Math.max(0, T[k][i])));
       const ty = Math.max(1e-3, lum(...t)), g0 = gm(t[0]), g1 = gm(t[1]), g2 = gm(t[2]);
       let best = 0, bd = 1e9;
@@ -112,6 +119,7 @@
       for (let y = 0; y < ncy; y++) for (let x = 0; x < ncx; x++) {
         const cnt = new Map(); let b = src[y * ncx + x], bc = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (plain && plain[y * ncx + x]) continue;
           const xx = Math.min(ncx - 1, Math.max(0, x + dx)), yy = Math.min(ncy - 1, Math.max(0, y + dy)), v = src[yy * ncx + xx];
           const c = (cnt.get(v) || 0) + 1; cnt.set(v, c); if (c > bc) { bc = c; b = v; }
         }

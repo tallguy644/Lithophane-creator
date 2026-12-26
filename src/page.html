@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lithophane Creator</title>
-<meta name="claude:search" content="Lithophane Creator: a tool that turns a photo into a 3D-printable lithophane, a panel that shows the picture when lit from behind. Makes color panels from cyan, magenta, yellow and white filament, or plain white ones, sized for three light boxes: small, medium and large. Shows a glowing preview on a dark page and downloads a 3MF file for a Flashforge Creator 5.">
+<meta name="claude:search" content="Lithophane Creator: a tool that turns a photo into a 3D-printable lithophane, a panel that shows the picture when lit from behind. Makes color panels from cyan, magenta, yellow and white filament, with chosen parts in color and the rest black and white if wanted, or plain white ones, sized for three light boxes: small, medium and large. Shows a glowing preview on a dark page and downloads a 3MF file for a Flashforge Creator 5.">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0a0a11;--side:#12121d;--ink:#eef0f7;--dim:#a3a8bb;--line:#2b2c3f;--field:#1b1c2b;--act:#7b4dff;--soft:#c9b8f8;--bad:#ff9a9a}
@@ -36,7 +36,10 @@ h1{font-size:26px}
 #room.drop::after{content:"Drop the photo here";position:absolute;inset:0;display:grid;place-items:center;border:2px dashed var(--soft);border-radius:16px;background:#0a0a11cc;font-size:20px}
 #tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
 #tools label{display:flex;gap:10px;align-items:center;color:var(--dim)}
-#tools input{width:150px}
+#tools input,#paint input{width:150px}
+#paint{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}#paint label{display:flex;gap:10px;align-items:center;color:var(--dim)}
+#ring{position:absolute;border:2px solid #fff;outline:1px solid #000;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
+@media(max-width:480px){#tool{width:100%}#tool button{padding:6px 4px;font-size:14px;white-space:normal;line-height:1.15}}
 #hint{margin:0;text-align:center;color:var(--dim);font-size:14px}
 input[type=range]{accent-color:var(--act);height:32px}
 @media(max-width:860px){#stage{position:static;height:auto;padding:16px}#room{height:50vh;flex:none}}
@@ -45,12 +48,17 @@ input[type=range]{accent-color:var(--act);height:32px}
   <header><h1>Lithophane Creator</h1>
     <div class="seg" id="view" role="group" aria-label="Preview"><button data-v="on" aria-pressed="true">Light on</button><button data-v="off" aria-pressed="false">Light off</button><button data-v="photo" aria-pressed="false">Photo</button></div>
   </header>
-  <div id="room"><canvas id="panel" tabindex="0" role="img" aria-label="Preview of the lithophane. Drag or use the arrow keys to move the photo."></canvas></div>
+  <div id="room"><canvas id="panel" tabindex="0" role="img" aria-label="Preview of the lithophane. Drag or use the arrow keys to move the photo."></canvas><i id="ring" hidden></i></div>
   <div id="tools">
     <button id="pick">Choose photo</button><input type="file" id="file" accept="image/*" hidden>
     <button id="turn">Rotate</button>
     <label>Zoom <input type="range" id="zoom" min="1" max="6" step="0.01" value="1"></label>
     <button id="center">Center</button>
+  </div>
+  <div id="paint" hidden>
+    <div class="seg" id="tool" role="group" aria-label="Tool"><button data-v="color">Paint color</button><button data-v="gray">Erase color</button><button data-v="tap">Tap an area</button><button data-v="move">Move photo</button></div>
+    <label id="reachL"><span>Brush size</span> <input type="range" id="reach" min="1" max="40" step="0.5" value="10"></label>
+    <button id="undo">Undo</button><button id="flip">Flip</button><button id="clear">Clear</button>
   </div>
   <p id="hint">Sample picture. Choose a photo or drop one here, then drag it into place.</p>
 </section>
@@ -81,6 +89,9 @@ details>div{display:grid;gap:12px;padding-bottom:6px}
   <section>
     <div class="seg" id="mode" role="group" aria-label="Type"><button data-v="color" aria-pressed="true">Color</button><button data-v="white" aria-pressed="false">White only</button></div>
     <p class="note" id="modeNote"></p>
+  </section>
+  <section id="partsBox">
+    <div class="f"><label for="parts">In color</label><select id="parts"><option value="all">Whole photo</option><option value="some">Only the parts I pick</option></select></div>
   </section>
   <section>
     <h2>Size and shape</h2>
